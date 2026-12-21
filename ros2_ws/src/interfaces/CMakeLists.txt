@@ -10,6 +10,8 @@ rosidl_generate_interfaces(${PROJECT_NAME}
   "msg/MissionStatus.msg"
   "msg/MissionResult.msg"
   "msg/MissionCommand.msg"
+  "msg/MissionLimits.msg"
+  "msg/SimRates.msg"
   DEPENDENCIES std_msgs geometry_msgs
 )
 

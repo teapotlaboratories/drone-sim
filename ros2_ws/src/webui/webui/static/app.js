@@ -26,6 +26,26 @@ const HOST = window.location.hostname || '127.0.0.1';
 // websocket to a browser buys nothing and competes with the renderer for CPU.
 const THROTTLE_MS = 100;   // 10 Hz, which is faster than anyone can act on
 
+// --- joystick tuning, declared HERE and not beside the joystick code -------------- (SIM-51)
+//
+// These are read by stepLabel(), which runs as a top-level statement in the movement section
+// ABOVE the joystick section. A `const` is in its temporal dead zone until its own line runs,
+// so leaving them next to their code threw a ReferenceError at load, aborted the rest of the
+// script, and left `joy` null -- the visible symptom being a toggle that did nothing. Second
+// time this exact shape has bitten; constants that nothing depends on belong at the top.
+const JOY_TICK_HZ = 5;
+// THE STEP SLIDER SETS THE SPEED, and the cap keeps it trackable. One control for "how much
+// movement per unit of input": metres per press for the D-pad, metres per second for a fully
+// deflected stick.
+//
+// But the slider is not the last word. step_max_m goes to 20 m, and 20 m per tick at 5 Hz is
+// 100 m/s of commanded target movement against an aircraft that tops out at MPC_XY_VEL_MAX =
+// 12 m/s -- the SIM-50 runaway with a different input device. So the rate is min(slider, cap).
+const JOY_RATE_CAP_MS = 8.0;                 // metres/second, full deflection, hard ceiling
+const JOY_MAX_YAW_DEG_S = 45;
+const JOY_DEADZONE = 0.15;                   // a resting finger must not drift the aircraft
+const JOY_KEY = 'drone-sim.joysticks';
+
 const el = (id) => document.getElementById(id);
 const fmt = (v, digits = 2, unit = '') =>
   (v === undefined || v === null || !isFinite(v)) ? null : v.toFixed(digits) + unit;
@@ -148,6 +168,12 @@ function mountCamera(imgId, fbId, topic) {
 // in the DOM: both would tear down the multipart stream and re-open it, so the view you just
 // asked to see would go blank for about a second. CSS grid places whichever figure carries
 // `.spot`; the other two fall into the sidebar in DOM order.
+// Declared HERE, not in the joystick section below, because setSpotlight() and
+// refreshButtons() both run during page load and would otherwise touch a `const` in its
+// temporal dead zone -- which throws even through `typeof`, taking the whole page with
+// it. Assigned once the element is built.                                (SIM-51)
+let joy = null;
+
 const CAMS = ['chase', 'drone', 'depth'];
 const SPOT_KEY = 'drone-sim.spotlight';
 
@@ -168,6 +194,13 @@ function setSpotlight(cam) {
   // Remembered per browser, so an operator who prefers the depth view does not re-pick it on
   // every reload. Wrapped because a private window or blocked site data throws on access.
   try { localStorage.setItem(SPOT_KEY, cam); } catch (e) { /* not important enough to fail */ }
+  // MOVED, not duplicated: one overlay to keep in step, and it is a plain div rather than a
+  // stream, so relocating it costs nothing.                                      (SIM-51)
+  const spot = views.querySelector('figure.spot');
+  // Into the .viewport, not the figure: the overlay must cover the picture and nothing
+  // else, and the figure's overflow:hidden would clip anything hanging past it.
+  const vp = spot && spot.querySelector('.viewport');
+  if (vp && joy) vp.appendChild(joy);
 }
 
 for (const fig of document.querySelectorAll('#views figure[data-cam]')) {
@@ -230,6 +263,8 @@ subscribe('/fmu/out/vehicle_local_position', 'px4_msgs/msg/VehicleLocalPosition'
   put('t-z', fmt(m.z, 2, ' m'));
   put('t-hdg', fmt(m.heading * 180 / Math.PI, 1, '°'));
   put('t-valid', `xy ${m.xy_valid ? 'ok' : 'NO'} · z ${m.z_valid ? 'ok' : 'NO'}`);
+  // PX4 is NED (x north, y east); home and the fence are ENU (x east, y north).
+  updateFence(m.y, m.x);
 
   const ground = Math.hypot(m.vx, m.vy);
   put('t-gspd', fmt(ground, 2, ' m/s'));
@@ -311,6 +346,7 @@ const ALLOWED = {
   land: new Set(['hover', 'takeoff', 'stream_setpoints', 'request_offboard', 'arm']),
   hold: new Set(['hover']),
   move: new Set(['hover']),
+  limits: new Set(['idle', 'hover']),
 };
 const STATE_NAMES = {
   0: 'wait_for_fcu', 1: 'stream_setpoints', 2: 'request_offboard', 3: 'arm', 4: 'takeoff',
@@ -350,7 +386,9 @@ function refreshButtons() {
   // The whole movement block greys out unless the aircraft is holding station. MOVE is
   // accepted from HOVER only -- this just makes that visible rather than letting an operator
   // press into a refusal.
-  el('mover').classList.toggle('off', !connected || !ALLOWED.move.has(flightState));
+  const canMove = connected && ALLOWED.move.has(flightState);
+  el('mover').classList.toggle('off', !canMove);
+  if (joy) joy.classList.toggle('off', !canMove);
 }
 
 /* ------------------------------------------------------------------- movement (SIM-47) */
@@ -365,20 +403,38 @@ function stepSize() {
   return isFinite(v) && v > 0 ? v : 2.0;
 }
 
-function nudge(d) {
+// The same slider, read as a speed for the sticks -- clamped to what the aircraft can follow.
+function joyRate() {
+  return Math.min(stepSize(), JOY_RATE_CAP_MS);
+}
+
+function stepLabel() {
+  const s = stepSize(), r = joyRate();
+  const capped = r < s ? ` (stick capped ${r.toFixed(1)})` : '';
+  return `${s.toFixed(1)} m/press · ${r.toFixed(1)} m/s · ${YAW_STEP_DEG}°${capped}`;
+}
+
+// One place that publishes a MOVE, in METRES and RADIANS. Both the D-pad (whole steps) and
+// the joystick (fractions of a step, at a fixed tick) go through it, so there is a single
+// answer to "what does the browser send when the aircraft is asked to move".
+function sendMove(fwd, left, up, yaw) {
   if (!connected || !ALLOWED.move.has(flightState)) return;
-  const m = stepSize();
   commandTopic.publish(new ROSLIB.Message({
     header: { stamp: { sec: 0, nanosec: 0 }, frame_id: 'base_link' },
     command: 'move',
     altitude_m: 0.0,
     // Body frame, FLU -- forward / left / up. The node rotates this into ENU with the vehicle's
     // current heading, in frames.flu_to_enu, which is the one place that rotation happens.
-    forward_m: (d.fwd || 0) * m,
-    left_m: (d.left || 0) * m,
-    up_m: (d.up || 0) * m,
-    yaw_delta_rad: (d.yaw || 0) * YAW_STEP_DEG * Math.PI / 180,
+    forward_m: fwd, left_m: left, up_m: up, yaw_delta_rad: yaw,
+    limit_step_max_m: 0.0, limit_radius_max_m: 0.0,
+    limit_alt_min_m: 0.0, limit_alt_max_m: 0.0,
   }));
+}
+
+function nudge(d) {
+  const m = stepSize();
+  sendMove((d.fwd || 0) * m, (d.left || 0) * m, (d.up || 0) * m,
+           (d.yaw || 0) * YAW_STEP_DEG * Math.PI / 180);
 }
 
 for (const b of document.querySelectorAll('.nudge')) {
@@ -396,6 +452,12 @@ window.addEventListener('keydown', (ev) => {
   // Ignore keys typed into the altitude or step inputs -- otherwise setting a take-off
   // altitude of 25 would fly the aircraft sideways on its way through the digits.
   if (ev.target.tagName === 'INPUT' || ev.metaKey || ev.ctrlKey || ev.altKey) return;
+  // ONE NUDGE PER PRESS. Browsers auto-repeat a held key, and without this a held W fired
+  // MEASURED 10 commands/second -- 20 m/s of commanded target movement against an aircraft
+  // that tops out at MPC_XY_VEL_MAX = 12 m/s. The hold point runs away and the vehicle
+  // chases it flat out until the key comes up. That is the real runaway path; the radius
+  // fence was only ever papering over it.                                       (SIM-50)
+  if (ev.repeat) { ev.preventDefault(); return; }
   const d = KEYS[ev.key.toLowerCase()];
   if (!d) return;
   ev.preventDefault();
@@ -403,9 +465,11 @@ window.addEventListener('keydown', (ev) => {
 });
 
 el('step').addEventListener('input', () => {
-  el('steplabel').textContent = `${stepSize().toFixed(1)} m · ${YAW_STEP_DEG}°`;
+  el('steplabel').textContent = stepLabel();
   el('stepnote').textContent = `${stepSize().toFixed(1)} m`;
 });
+// Render it once at load so the label is never a stale default.
+el('steplabel').textContent = stepLabel();
 
 subscribe('/mission/status', 'drone_interfaces/msg/MissionStatus', (m) => {
   flightState = STATE_NAMES[m.state] ?? String(m.state);
@@ -413,6 +477,197 @@ subscribe('/mission/status', 'drone_interfaces/msg/MissionStatus', (m) => {
   el('state-detail').textContent = m.failure_reason
     || (m.distance_to_target_m >= 0 ? `${m.distance_to_target_m.toFixed(2)} m to target` : '');
   refreshButtons();
+});
+
+/* ----------------------------------------------------------- joysticks (SIM-51) */
+
+// A JOYSTICK IS CONTINUOUS AND /mission/command IS DISCRETE, so a held stick has to emit
+// repeated nudges -- which is precisely the shape of the SIM-50 runaway, where the browser's
+// key auto-repeat fired 10 commands/second and the hold point outran an aircraft that tops out
+// at MPC_XY_VEL_MAX = 12 m/s.
+//
+// So the rate is bounded BY CONSTRUCTION rather than by whatever the browser does: a fixed
+// tick, and a per-tick delta derived from a maximum RATE. At full deflection the hold point
+// travels JOY_MAX_RATE_MS, comfortably under what the aircraft can track, so it follows the
+// stick instead of chasing a target that has run away.
+//
+// The node's bounds still apply underneath -- every tick is an ordinary MOVE, so step_max_m,
+// the radius and the altitude band clamp it and a clamp raises the same banner.
+
+joy = document.createElement('div');
+joy.className = 'joy hidden';
+joy.innerHTML = `
+  <div class="stick left"  data-stick="left">
+    <div class="axes"><b class="n">up</b><b class="s">down</b><b class="w">yaw L</b><b class="e">yaw R</b></div>
+    <div class="knob"></div></div>
+  <div class="stick right" data-stick="right">
+    <div class="axes"><b class="n">fwd</b><b class="s">back</b><b class="w">left</b><b class="e">right</b></div>
+    <div class="knob"></div></div>`;
+
+const sticks = new Map();   // element -> {x, y} deflection in [-1, 1]
+
+for (const el_ of joy.querySelectorAll('.stick')) {
+  const knob = el_.querySelector('.knob');
+  sticks.set(el_, { x: 0, y: 0 });
+  const radius = () => el_.clientWidth / 2 - 23;
+
+  const move = (ev) => {
+    const r = el_.getBoundingClientRect();
+    let dx = (ev.clientX - (r.left + r.width / 2)) / radius();
+    let dy = (ev.clientY - (r.top + r.height / 2)) / radius();
+    const mag = Math.hypot(dx, dy);
+    if (mag > 1) { dx /= mag; dy /= mag; }          // clamp to the circle, keep the direction
+    sticks.set(el_, { x: dx, y: dy });
+    knob.style.transform = `translate(${dx * radius()}px, ${dy * radius()}px)`;
+  };
+  const release = (ev) => {
+    if (ev && ev.pointerId !== undefined) { try { el_.releasePointerCapture(ev.pointerId); } catch (e) {} }
+    el_.classList.remove('dragging');
+    sticks.set(el_, { x: 0, y: 0 });
+    knob.style.transform = '';                       // springs back
+  };
+  el_.addEventListener('pointerdown', (ev) => {
+    ev.preventDefault();
+    el_.setPointerCapture(ev.pointerId);              // keep tracking outside the circle
+    el_.classList.add('dragging');
+    move(ev);
+  });
+  el_.addEventListener('pointermove', (ev) => { if (el_.classList.contains('dragging')) move(ev); });
+  for (const e of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+    el_.addEventListener(e, release);
+  }
+}
+
+const dead = (v) => (Math.abs(v) < JOY_DEADZONE ? 0 : v);
+
+setInterval(() => {
+  if (joy.classList.contains('hidden') || !ALLOWED.move.has(flightState)) return;
+  let fwd = 0, left = 0, up = 0, yaw = 0;
+  for (const [el_, d] of sticks) {
+    const kind = el_.dataset.stick;
+    // Screen y grows downward; up on the stick must mean up/forward.
+    if (kind === 'left') { up = -dead(d.y); yaw = -dead(d.x); }
+    else { fwd = -dead(d.y); left = -dead(d.x); }
+  }
+  if (!fwd && !left && !up && !yaw) return;
+  const m = joyRate() / JOY_TICK_HZ;
+  const y = (JOY_MAX_YAW_DEG_S / JOY_TICK_HZ) * Math.PI / 180;
+  sendMove(fwd * m, left * m, up * m, yaw * y);
+}, 1000 / JOY_TICK_HZ);
+
+function setJoysticks(on) {
+  joy.classList.toggle('hidden', !on);
+  const b = el('joy-toggle');
+  b.setAttribute('aria-pressed', String(on));
+  b.textContent = on ? 'hide' : 'show';
+  try { localStorage.setItem(JOY_KEY, on ? '1' : '0'); } catch (e) { /* fine */ }
+}
+el('joy-toggle').addEventListener('click',
+  () => setJoysticks(el('joy-toggle').getAttribute('aria-pressed') !== 'true'));
+
+// The overlay is built after setSpotlight() has already run, so place it now; every later
+// spotlight change moves it again.
+const spotNow = el('views').querySelector('figure.spot .viewport');
+if (spotNow) spotNow.appendChild(joy);
+let joyRemembered = null;
+try { joyRemembered = localStorage.getItem(JOY_KEY); } catch (e) { /* fine */ }
+setJoysticks(joyRemembered === '1');
+refreshButtons();
+
+/* ------------------------------------------------------------ the envelope (SIM-50) */
+
+// These bounds are ERGONOMIC, not the safety boundary. What keeps this safe is the SITL
+// interlock in the node that arms and the one-topic publish allowlist -- and this page still
+// cannot exceed the ceilings the node was launched with, because the node clamps.
+let limits = null;
+let home = null;
+
+subscribe('/mission/limits', 'drone_interfaces/msg/MissionLimits', (m) => {
+  limits = m;
+  home = m.home_valid ? [m.home_x, m.home_y] : null;
+  // Only fill the boxes the operator is not currently editing, or typing gets overwritten
+  // every time the node republishes.
+  const set = (id, v) => { const e = el(id); if (document.activeElement !== e) e.value = v; };
+  set('lim-radius', m.radius_max_m.toFixed(0));
+  set('lim-step', m.step_max_m.toFixed(1));
+  set('lim-altmin', m.alt_min_m.toFixed(0));
+  set('lim-altmax', m.alt_max_m.toFixed(0));
+  el('fence-ceil').textContent =
+    `max ${m.radius_max_ceiling_m.toFixed(0)} m · ${m.alt_max_ceiling_m.toFixed(0)} m ceiling`;
+  showClamp(m.last_clamp);
+});
+
+// THE BANNER. A clamp used to reach the operator only as a red line in the log strip, and the
+// aircraft slid silently along the fence -- the reported symptom was "why can't I move
+// forward", not "something stopped me".
+function showClamp(text) {
+  const el_ = el('clamp');
+  if (!text) { el_.classList.add('hidden'); return; }
+  el_.textContent = `fence: ${text} — turn, or raise the limit above`;
+  el_.classList.remove('hidden');
+}
+
+// Distance from the take-off point, so the fence is legible BEFORE it bites.
+function updateFence(x_enu, y_enu) {
+  if (!limits || !home) return;
+  const d = Math.hypot(x_enu - home[0], y_enu - home[1]);
+  const r = limits.radius_max_m;
+  el('fence-dist').textContent = `${d.toFixed(0)} / ${r.toFixed(0)} m from home`;
+  const f = el('fence');
+  f.classList.toggle('at', d >= r - 1.0);
+  f.classList.toggle('near', d >= r * 0.85 && d < r - 1.0);
+}
+
+el('lim-apply').addEventListener('click', () => {
+  const num = (id) => { const v = parseFloat(el(id).value); return isFinite(v) && v > 0 ? v : 0.0; };
+  commandTopic.publish(new ROSLIB.Message({
+    header: { stamp: { sec: 0, nanosec: 0 }, frame_id: 'map' },
+    command: 'limits', altitude_m: 0.0,
+    forward_m: 0.0, left_m: 0.0, up_m: 0.0, yaw_delta_rad: 0.0,
+    // 0 means "leave this one alone", so a blank box is not a request for zero.
+    limit_step_max_m: num('lim-step'),
+    limit_radius_max_m: num('lim-radius'),
+    limit_alt_min_m: num('lim-altmin'),
+    limit_alt_max_m: num('lim-altmax'),
+  }));
+  say('sent new limits');
+});
+
+/* ------------------------------------------------- simulation & camera rates (SIM-55) */
+
+// -1 means the topic produced nothing in the window, which is NOT 0 Hz and must not look
+// like it -- the same rule the rest of this page follows for a value that never arrived.
+const NO_DATA = -1;
+
+function badge(id, value, cap) {
+  const el_ = el(id);
+  if (value === undefined || value === NO_DATA) {
+    el_.textContent = 'no stream';
+    el_.className = 'hzbadge dead';
+    return;
+  }
+  el_.textContent = `${value.toFixed(1)} Hz`;
+  // Well under its cap means something upstream is struggling; at its cap means the cap is
+  // simply doing its job, and that should not be dressed up as a fault.
+  const slow = cap > 0 && value < cap * 0.7;
+  el_.className = 'hzbadge' + (slow ? ' slow' : '');
+}
+
+subscribe('/sim/rates', 'drone_interfaces/msg/SimRates', (m) => {
+  put('t-rtf', m.realtime_factor === NO_DATA ? null : m.realtime_factor.toFixed(3));
+  // A FIXED offset is an epoch difference and harmless -- AirSim's clock sits ~1.5 s behind
+  // wall time. Comparing one of its image stamps to wall time therefore reads as 1.4 s of
+  // latency that does not exist. The real-time factor above is what reports a sim losing
+  // time; this is here so nobody mistakes the offset for lag again.
+  put('t-clkoff', m.realtime_factor === NO_DATA ? null : `${m.clock_offset_s.toFixed(2)} s`);
+  const show = (id, v, cap) => put(id, v === NO_DATA ? null
+    : `${v.toFixed(1)} Hz${cap > 0 ? ` / ${cap.toFixed(0)} cap` : ''}`);
+  show('t-hzchase', m.chase_hz, m.chase_cap_hz);
+  show('t-hzdrone', m.onboard_hz, 0);
+  show('t-hzdepth', m.depth_hz, m.depth_cap_hz);
+  badge('hz-chase', m.chase_hz, m.chase_cap_hz);
+  badge('hz-drone', m.onboard_hz, 0);
+  badge('hz-depth', m.depth_hz, m.depth_cap_hz);
 });
 
 subscribe('/mission/result', 'drone_interfaces/msg/MissionResult', (m) => {

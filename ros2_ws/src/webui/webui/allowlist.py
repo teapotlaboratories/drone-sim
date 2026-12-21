@@ -51,8 +51,10 @@ TOPICS_SUB = [
     "/fmu/out/*",          # PX4's own telemetry, byte-identical to a real Pixhawk's
     "/mission/status",     # what the controller believes it is doing
     "/mission/result",     # the outcome of the last sortie
+    "/mission/limits",     # the movement envelope + distance-from-home (SIM-50)
     "/chase/*",            # the chase camera, published by chase_camera.py
     "/depth_view/*",       # the depth camera, colourised by depth_view (SIM-48)
+    "/sim/rates",          # real-time factor and measured camera rates (SIM-55)
     "/airsim_node/*",      # vehicle cameras and sensors, when perception is up
     "/clock",              # so a page can tell sim time from wall time
     "/rosout",             # node logs, so a refusal is visible in the browser

@@ -156,3 +156,38 @@ def test_ffmpeg_stderr_is_drained():
     assert src.count("threading.Thread(") >= 2, "stderr needs a reader of its own"
     # NOT merged into stdout: that stream carries JPEG bytes and text would corrupt frames.
     assert "stderr=subprocess.STDOUT" not in src
+
+
+# --- the encoder command line ----------------------------------------------------------
+#
+# These exist because a wrong ffmpeg argument ORDER is silent. `-video_size` before `-i`
+# is valid ffmpeg and produces a valid stream -- of the wrong thing: the top-left corner of
+# the screen instead of a scaled-down whole screen. Nothing errors, the topic still flows at
+# the right rate, and the only symptom is that the picture is a crop. It was caught by a
+# rate measurement that made no sense (a SMALLER capture ran SLOWER), not by looking. (SIM-56)
+
+def test_resize_scales_rather_than_cropping():
+    cmd = mjpeg.ffmpeg_cmd(":77", 30.0, 12, 1280, 720)
+    assert "-vf" in cmd, "no filter, so a width/height request cannot be resizing anything"
+    assert cmd[cmd.index("-vf") + 1].startswith("scale=1280:720")
+    # The trap itself: this flag before -i is a capture region, i.e. a crop.
+    assert "-video_size" not in cmd
+
+
+def test_the_filter_comes_after_the_input():
+    # ffmpeg applies -vf to the input that PRECEDES it. Before -i it is a different
+    # (input) option entirely, which is exactly how the crop bug was written.
+    cmd = mjpeg.ffmpeg_cmd(":77", 30.0, 12, 1280, 720)
+    assert cmd.index("-vf") > cmd.index("-i")
+
+
+def test_zero_size_asks_for_no_scaling_at_all():
+    # 0 means "the screen's own size" -- not "scale to 0", which ffmpeg would reject.
+    for w, h in ((0, 0), (0, 720), (1280, 0)):
+        assert "-vf" not in mjpeg.ffmpeg_cmd(":77", 30.0, 12, w, h), (w, h)
+
+
+def test_requested_rate_and_quality_reach_ffmpeg():
+    cmd = mjpeg.ffmpeg_cmd(":77", 30.0, 12, 0, 0)
+    assert cmd[cmd.index("-framerate") + 1] == "30.0"
+    assert cmd[cmd.index("-q:v") + 1] == "12"

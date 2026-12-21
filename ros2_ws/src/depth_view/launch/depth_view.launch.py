@@ -33,7 +33,7 @@ def generate_launch_description() -> LaunchDescription:
             description="Far end. Beyond this is clamped -- still a real measurement, unlike "
                         "a no-return, which gets its own colour."),
         DeclareLaunchArgument("jpeg_quality", default_value="80"),
-        DeclareLaunchArgument("max_hz", default_value="10.0"),
+        DeclareLaunchArgument("max_hz", default_value="30.0"),
         DeclareLaunchArgument("use_sim_time", default_value="false"),
     ]
     return LaunchDescription(args + [

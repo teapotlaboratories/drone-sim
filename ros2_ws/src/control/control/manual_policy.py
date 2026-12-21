@@ -52,11 +52,16 @@ ALLOWED_FROM: dict = {
 REQUIRES_INTERLOCK = frozenset({COMMAND_TAKEOFF})
 
 COMMAND_MOVE = "move"
+COMMAND_LIMITS = "limits"
 
 # MOVE is allowed from HOVER only -- so it is reachable only through a TAKEOFF that already
 # satisfied the SITL interlock. Added to ALLOWED_FROM and REQUIRES_INTERLOCK below rather than
 # in the literals above, so the diff that introduced it is legible.
 ALLOWED_FROM[COMMAND_MOVE] = frozenset({HOVER})
+# Adjustable on the ground or in the air: an operator who finds the envelope too tight
+# mid-survey should not have to land to widen it. It moves nothing, so it needs no
+# interlock.
+ALLOWED_FROM[COMMAND_LIMITS] = frozenset({IDLE, HOVER})
 
 # MOVE re-checks the interlock, unlike LAND and HOLD. The asymmetry is deliberate and it is the
 # same rule as before, applied honestly: refusing a command must never be the dangerous option.
@@ -80,13 +85,73 @@ REQUIRES_INTERLOCK = frozenset({COMMAND_TAKEOFF, COMMAND_MOVE})
 # These are DEFAULTS. `offboard_control` exposes each as a ROS parameter, so a scenario that
 # genuinely needs a wider envelope sets it deliberately, at launch, where it is recorded --
 # rather than a browser widening it at run time.
+# RAISED TO SURVEY SIZE, 2026-09-03.                                             (SIM-50)
+#
+# The first numbers -- 5 m step, 50 m radius, 60 m ceiling -- were chosen as if this were a
+# real aircraft. It is not: the SITL interlock guarantees a simulator on the other end, and on
+# a simulator flying into a building is the FINDING rather than damage. What actually keeps
+# this safe is that interlock plus the one-topic publish allowlist; a tight geometric fence
+# mostly stops the operator surveying the thing they came to survey.
+#
+# 50 m barely leaves the plaza on the world this was built for. The gate scenario translates
+# 10 m, so nothing in testing ever touched the fence; the owner hit it within minutes.
+#
+# The runaway these numbers were half-defending against was real, but its cause was the page's
+# keydown handler auto-repeating at 10 commands/second. That is fixed where it lives.
 DEFAULT_LIMITS = {
-    "step_max_m": 5.0,        # one command may not teleport the hold point across the map
-    "radius_max_m": 50.0,     # nor drift far from where the operator watched it take off
-    "alt_min_m": 2.0,         # descending into the ground is not a translation
-    "alt_max_m": 60.0,        # nor is climbing out of sight
+    "step_max_m": 20.0,       # bounds a typo'd delta; no longer a leash
+    "radius_max_m": 500.0,    # a sanity bound around the take-off point, not a fence
+    "alt_min_m": 2.0,         # descending into the ground is still not a translation
+    "alt_max_m": 120.0,       # matches the take-off altitude the page already allows
     "yaw_step_max_rad": math.pi / 4.0,
 }
+
+# The bounds the page may change. `yaw_step_max_rad` is deliberately absent: it is a comfort
+# setting nobody re-tunes mid-survey, and every extra adjustable is another thing that can be
+# set wrong in a hurry.
+ADJUSTABLE = ("step_max_m", "radius_max_m", "alt_min_m", "alt_max_m")
+
+
+def clamp_limits(requested, ceilings, current):
+    """Fold an operator's requested envelope into what the launch parameters permit.
+
+    Returns `(limits, notes)`. A requested value of 0 or less means "leave this one alone", so
+    a page that only wants to change the radius need not know the other three.
+
+    THE CEILINGS COME FROM LAUNCH PARAMETERS AND THE PAGE CANNOT EXCEED THEM. Tighten freely,
+    loosen only as far as the node was started with. Policy therefore stays where it is
+    recorded -- a runtime value able to exceed its own launch parameter would make the
+    parameter meaningless -- while the page keeps the convenience it is there for.
+    """
+    out = dict(current)
+    notes = []
+    for key in ADJUSTABLE:
+        want = float(requested.get(key) or 0.0)
+        if want <= 0.0:
+            continue
+        bound = ceilings.get(key)
+        if bound is not None:
+            bound = float(bound)
+            # DIRECTION DIFFERS BY KEY, and getting it uniform was a bug worth naming.
+            # `alt_min_m` is a FLOOR: loosening it means going DOWN, so the launch value is
+            # the lowest it may go. The other three are ceilings, where loosening means going
+            # up. Treating them all as "want > cap" let the page raise the floor but never
+            # lower it -- the opposite of the intended freedom, and it silently clamped a
+            # requested 90 m floor to 2 m.
+            if key == "alt_min_m":
+                if want < bound:
+                    notes.append(f"{key} {want:.1f} -> floor {bound:.1f}")
+                    want = bound
+            elif want > bound:
+                notes.append(f"{key} {want:.1f} -> ceiling {bound:.1f}")
+                want = bound
+        out[key] = want
+    # A band that cannot contain anything is not a tightening, it is a lock-out.
+    if out["alt_max_m"] <= out["alt_min_m"]:
+        notes.append(f"alt_max {out['alt_max_m']:.1f} must exceed alt_min "
+                     f"{out['alt_min_m']:.1f} -- kept the previous band")
+        out["alt_min_m"], out["alt_max_m"] = current["alt_min_m"], current["alt_max_m"]
+    return out, notes
 
 
 def clamp_move(current_enu, home_enu, delta_enu, limits=None):

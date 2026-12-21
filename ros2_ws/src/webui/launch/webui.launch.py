@@ -122,19 +122,23 @@ def generate_launch_description() -> LaunchDescription:
         }],
     )
 
-    # THE PAGE ITSELF, over python3 -m http.server.
+    # THE PAGE ITSELF, over webui/serve.py (a no-store SimpleHTTPRequestHandler).
     #
     # rosbridge serves a websocket and web_video_server serves video; neither serves a file,
-    # and the page has to come from somewhere. The stdlib server is the whole of it -- the
-    # page is three static files, one of them the vendored roslibjs, and there is no
-    # server-side logic to write. Adding a web framework to serve three files would be a
-    # dependency, a pin and a rebuild bought for nothing.
+    # and the page has to come from somewhere. A stdlib handler is the whole of it -- there is
+    # no server-side logic, only static assets and one header. Adding a web framework to serve
+    # four files would be a dependency, a pin and a rebuild bought for nothing.
     #
     # It is READ-ONLY and serves ONE directory. Note that it binds the same address as the
     # two nodes above, so the safe default applies to it too.
     static_dir = os.path.join(get_package_share_directory("webui"), "static")
     page = ExecuteProcess(
-        cmd=["python3", "-u", "-m", "http.server",
+        # `webui.serve`, NOT `http.server`. The stdlib server sends no Cache-Control, so a
+        # browser may serve a cached copy without revalidating -- measured, with the operator
+        # looking at a page one feature behind while curl confirmed the server was current.
+        # For a page that flies an aircraft a stale copy is worse than a slow one, because the
+        # buttons on screen may silently not match what the node accepts.        (SIM-52)
+        cmd=["python3", "-u", "-m", "webui.serve",
              LaunchConfiguration("page_port"),
              "--bind", LaunchConfiguration("bind_address"),
              "--directory", static_dir],

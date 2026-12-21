@@ -84,3 +84,22 @@ def x_display_reachable(display: str, timeout: float = 2.0) -> tuple[bool, str]:
                        f"{exc}) -- the stack was probably brought up without --display")
     finally:
         s.close()
+
+
+def ffmpeg_cmd(display: str, fps: float, quality: int, width: int, height: int) -> list[str]:
+    """The x11grab -> MJPEG command line, built so it can be asserted on without a screen.
+
+    SCALE, DO NOT CROP. `-video_size` before `-i` sets the x11grab CAPTURE REGION, so asking
+    for 1280x720 took the top-left corner of the screen rather than a smaller picture of the
+    whole thing. The give-away was that a "smaller" capture measured SLOWER (17.6 fps) than
+    the full screen (30.0 fps) -- it was not doing less work, it was doing different work.
+    The scale filter, which has to come AFTER the input, is what actually resizes. (SIM-56)
+    """
+    cmd = ["ffmpeg", "-hide_banner", "-loglevel", "error",
+           "-f", "x11grab", "-framerate", str(fps), "-i", display]
+    if width > 0 and height > 0:
+        cmd += ["-vf", f"scale={width}:{height}:flags=fast_bilinear"]
+    # mjpeg, not mpjpeg: the multipart wrapper adds headers this node would only have to
+    # skip, and the frames are cut on the JPEG markers regardless.
+    cmd += ["-c:v", "mjpeg", "-q:v", str(quality), "-f", "mjpeg", "pipe:1"]
+    return cmd

@@ -92,7 +92,12 @@ def test_pgrep_patterns_cannot_match_the_entrypoint():
     patterns |= set(re.findall(r'for pat in ([^;]+); do', src))
     flat = set()
     for p in patterns:
-        flat.update(w.strip('"') for w in p.split())
+        # Drop line continuations: the `for pat in ...` lists span lines now, and a bare `\\`
+        # is not a pgrep pattern. Without this the test failed on its own formatting.
+        for w in p.replace("\\\n", " ").split():
+            w = w.strip('"').strip()
+            if w and w != "\\":
+                flat.add(w)
     assert flat, "no pgrep/pkill patterns found -- has the script been restructured?"
     for pat in sorted(flat):
         if pat.startswith("$"):
@@ -187,15 +192,24 @@ def test_stop_waits_for_the_graph_before_reporting():
 
 # --- 8. the ground station must have no path to the simulator ------------------------- (SIM-46)
 
-def test_webui_package_has_no_python_nodes():
-    """The separation is meant to be physical, not a convention. If a node ever lands in the
-    ground-station package it will be built into an image with no ffmpeg, no msgpack and no
-    AirSim -- so it would fail at run time, in a container, rather than here."""
+def test_webui_package_has_no_ros_nodes_and_no_simulator_reach():
+    """The separation is meant to be physical, not a convention. A node landing in the
+    ground-station package would be built into an image with no ffmpeg, no msgpack and no
+    AirSim -- so it would fail at run time, in a container, rather than here.
+
+    ASSERTED ON WHAT THE MODULES IMPORT, not on how many there are. The first version banned
+    every .py beyond two names and failed the moment `serve.py` arrived -- a stdlib-only
+    static file server that cannot touch a simulator and is exactly the sort of thing that
+    belongs here. A rule that fires on file count rather than on capability catches the wrong
+    changes and teaches people to edit the test.
+    """
     pkg = REPO / "ros2_ws/src/webui/webui"
-    modules = {p.name for p in pkg.glob("*.py")} - {"__init__.py", "allowlist.py"}
-    assert not modules, f"the ground-station package gained Python nodes: {sorted(modules)}"
-    # Asserted on the DECLARATION, not on the words: setup.py's comment explains why there
-    # are no console scripts, and naming them there must not trip this.
+    forbidden = ("rclpy", "cv_bridge", "msgpack", "cv2", "subprocess")
+    for mod in sorted(pkg.glob("*.py")):
+        src = mod.read_text()
+        for bad in forbidden:
+            assert not re.search(r"^\s*(import %s|from %s)" % (bad, bad), src, re.M), \
+                f"{mod.name} imports {bad} -- the ground station has no path to a simulator"
     setup = (REPO / "ros2_ws/src/webui/setup.py").read_text()
     assert "entry_points={}" in setup, (
         "the ground-station package must declare no console_scripts at all")
@@ -231,3 +245,66 @@ def test_companion_image_keeps_ffmpeg_for_the_chase_camera():
     src = DOCKERFILE.read_text()
     assert any("ffmpeg \\" in l or l.strip() == "ffmpeg \\" for l in src.splitlines()) \
         or "        ffmpeg" in src, "the companion image lost ffmpeg; chase_camera needs it"
+
+
+def test_stop_waits_for_every_node_it_starts():
+    """`cmd_stop` SIGKILLs, then waits for the graph to agree before returning. A node missing
+    from that wait is one `stop` returns early on — and the next `start` then sees it still in
+    `ros2 node list`, decides it is already running, and skips it.
+
+    That happened: /depth_view was added to start, status and the kill list by SIM-48 and not
+    to the settle loop, so a restart left the depth pane dead with only a SIGKILL in its log."""
+    src = WEB_UI.read_text()
+    started = set(re.findall(r'ros2 launch (\w+)', src)) | set(re.findall(r'ros2 run (\w+)', src))
+    body = src[src.index("cmd_stop()"):]
+    settle = body[body.index("local settled=0"):body.index("[ \"$settled\" = 1 ]")]
+    # Every node named in the status block must also be waited for.
+    status = src[src.index("cmd_status()"):src.index("cmd_stop()")]
+    for node in set(re.findall(r'"(/\w+):', status)):
+        assert node in settle, (
+            f"{node} is reported by status but not waited for by stop — a restart can skip it")
+
+
+def test_start_is_idempotent_per_component():
+    """`start` used to die if the ground-station launch was running, so one dead node could
+    only be fixed by bouncing the whole interface — and the bounce is what killed it. The
+    companion-side nodes already skipped-and-continued; this was the odd one out."""
+    src = WEB_UI.read_text()
+    body = src[src.index("cmd_start()"):src.index("cmd_status()")]
+    assert 'die "the web interface is already running' not in body
+    assert "skip_gcs" in body, "start must skip an already-running ground station, not refuse"
+
+
+def test_stop_does_not_sigkill_a_process_that_is_still_exiting():
+    """A node leaves the ROS graph before its process finishes exiting, so the settle loop can
+    be satisfied while `ros2 launch` is still tearing down children. Escalating immediately
+    SIGKILLed things already on their way out — `exit code -9` in the log, which sent me
+    looking for an OOM kill that had not happened."""
+    src = WEB_UI.read_text()
+    body = src[src.index("cmd_stop()"):]
+    # Slice FORWARD from the declaration. Slicing to the first "SIGKILL" gave an empty string,
+    # because an earlier comment in cmd_stop mentions SIGKILL while explaining why SIGINT is
+    # used -- the test was measuring prose, not code.
+    start = body.index('local survivors=""')
+    survivors = body[start:start + 900]
+    assert "seq 1" in survivors and "sleep 1" in survivors, (
+        "the survivor check must retry before escalating to SIGKILL")
+
+
+def test_stop_sigints_every_node_start_launches():
+    """`stop` must SIGINT everything `start` starts, or a node only ever dies via the SIGKILL
+    escalation — which is what produced `exit code -9` in depth_view's log and sent me hunting
+    an OOM kill that had not happened.
+
+    The gap was a silent no-op: an edit meant to add depth_view to the kill list used an
+    unquoted pattern that matched nothing in the file, and was applied without an assertion.
+    This checks the two lists against each other instead of trusting either."""
+    src = WEB_UI.read_text()
+    start = src[src.index("cmd_start()"):src.index("cmd_status()")]
+    stop = src[src.index("cmd_stop()"):]
+    launched = set(re.findall(r"ros2 launch (\w+) ", start))
+    sigint = stop[:stop.index("settled=0")]
+    for pkg in launched:
+        assert f"{pkg}.launch.py" in sigint or f"lib/{pkg}/{pkg}" in sigint, (
+            f"cmd_start launches {pkg} but cmd_stop never sends it SIGINT — it will only die "
+            "to the SIGKILL escalation")

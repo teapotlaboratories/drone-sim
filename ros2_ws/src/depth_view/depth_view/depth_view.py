@@ -52,7 +52,11 @@ class DepthView(Node):
         # The source runs at ~16.6 Hz and every frame costs a colormap plus a JPEG encode on
         # the same machine that is rendering the world. 10 Hz is faster than an operator can
         # act on and leaves the GPU alone.
-        self.declare_parameter("max_hz", 10.0)
+        # 30.0, not 10.0: this is a safety cap, not a target. The depth stream measured
+        # 7.9 Hz against a 10 Hz cap, which is close enough that the cap could not be ruled
+        # out as the thing setting the rate. At 30 the limit is unambiguously AirSim's
+        # simGetImages readback, and this number stops being a suspect.            (SIM-56)
+        self.declare_parameter("max_hz", 30.0)
         self.declare_parameter("frame_id", "depth_view")
 
         self.near = float(self.get_parameter("near_m").value)

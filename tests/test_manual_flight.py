@@ -102,8 +102,10 @@ def test_policy_strings_match_missioncommand_msg():
     assert consts["COMMAND_LAND"] == policy.COMMAND_LAND
     assert consts["COMMAND_HOLD"] == policy.COMMAND_HOLD
     assert consts["COMMAND_MOVE"] == policy.COMMAND_MOVE
+    assert consts["COMMAND_LIMITS"] == policy.COMMAND_LIMITS
     assert set(policy.ALLOWED_FROM) == {consts["COMMAND_TAKEOFF"], consts["COMMAND_LAND"],
-                                        consts["COMMAND_HOLD"], consts["COMMAND_MOVE"]}, \
+                                        consts["COMMAND_HOLD"], consts["COMMAND_MOVE"],
+                                        consts["COMMAND_LIMITS"]}, \
         "a command exists in one file and not the other"
 
 
@@ -406,22 +408,29 @@ def test_a_pure_yaw_nudge_does_not_command_a_descent():
     allows a take-off to 120) a yaw-only nudge — delta (0,0,0) — hit the 60 m ceiling and
     commanded a 40 m descent from one keypress. A fence built to keep the aircraft safe was
     itself a way to command a dive."""
-    target, notes = policy.clamp_move((0, 0, 100.0), (0, 0), (0.0, 0.0, 0.0))
-    assert target[2] == pytest.approx(100.0), "a yaw-only nudge moved the aircraft vertically"
+    above = policy.DEFAULT_LIMITS["alt_max_m"] + 40.0
+    target, notes = policy.clamp_move((0, 0, above), (0, 0), (0.0, 0.0, 0.0))
+    assert target[2] == pytest.approx(above), "a yaw-only nudge moved the aircraft vertically"
     assert notes == []
 
 
 def test_the_band_still_stops_you_going_further_out():
-    """Widening the band to include where the aircraft already is must not disable it."""
-    up, notes = policy.clamp_move((0, 0, 100.0), (0, 0), (0.0, 0.0, 5.0))
-    assert up[2] == pytest.approx(100.0) and notes, "climbing above an over-ceiling hover"
-    down, _ = policy.clamp_move((0, 0, 100.0), (0, 0), (0.0, 0.0, -5.0))
-    assert down[2] == pytest.approx(95.0), "descending back toward the band must work"
+    """Widening the band to include where the aircraft already is must not disable it.
+
+    Derived from DEFAULT_LIMITS rather than a literal: SIM-50 raised the ceiling 60 -> 120 and
+    a hard-coded 100 m silently stopped being an over-ceiling hover at all, so the test kept
+    passing while testing nothing."""
+    above = policy.DEFAULT_LIMITS["alt_max_m"] + 40.0
+    up, notes = policy.clamp_move((0, 0, above), (0, 0), (0.0, 0.0, 5.0))
+    assert up[2] == pytest.approx(above) and notes, "climbing above an over-ceiling hover"
+    down, _ = policy.clamp_move((0, 0, above), (0, 0), (0.0, 0.0, -5.0))
+    assert down[2] == pytest.approx(above - 5.0), "descending back toward the band must work"
 
 
 def test_the_real_ceiling_applies_once_inside_the_band():
-    target, notes = policy.clamp_move((0, 0, 58.0), (0, 0), (0.0, 0.0, 5.0))
-    assert target[2] == pytest.approx(policy.DEFAULT_LIMITS["alt_max_m"])
+    hi = policy.DEFAULT_LIMITS["alt_max_m"]
+    target, notes = policy.clamp_move((0, 0, hi - 2.0), (0, 0), (0.0, 0.0, 5.0))
+    assert target[2] == pytest.approx(hi)
     assert any("ceiling" in n for n in notes)
 
 
@@ -460,3 +469,122 @@ def test_a_refused_takeoff_does_not_change_the_altitude():
     body = src[src.index("        # TAKEOFF."):]
     body = body[:body.index("self._enter(State.STREAM_SETPOINTS)")]
     assert body.index("if cur is None:") < body.index("self.alt = alt")
+
+
+# --- the envelope became adjustable, and the runaway was fixed at its cause ---- (SIM-50)
+
+def test_the_defaults_are_survey_sized():
+    """50 m barely left the plaza on the world this was built to survey, and nothing in
+    testing touched it because the gate scenario translates 10 m."""
+    assert policy.DEFAULT_LIMITS["radius_max_m"] >= 200.0
+    assert policy.DEFAULT_LIMITS["alt_max_m"] >= 120.0
+
+
+def test_the_page_may_tighten_freely():
+    ceil = dict(policy.DEFAULT_LIMITS)
+    out, notes = policy.clamp_limits({"radius_max_m": 25.0}, ceil, dict(policy.DEFAULT_LIMITS))
+    assert out["radius_max_m"] == pytest.approx(25.0) and notes == []
+
+
+def test_the_page_may_not_loosen_past_the_launch_ceiling():
+    """Policy stays where it is recorded. A runtime value able to exceed its own launch
+    parameter would make the parameter meaningless."""
+    ceil = dict(policy.DEFAULT_LIMITS)
+    out, notes = policy.clamp_limits({"radius_max_m": 99999.0}, ceil, dict(policy.DEFAULT_LIMITS))
+    assert out["radius_max_m"] == pytest.approx(ceil["radius_max_m"])
+    assert any("ceiling" in n for n in notes)
+
+
+def test_alt_min_is_a_floor_and_clamps_the_other_way():
+    """THE BUG THIS PINS: treating every bound as a ceiling let the page RAISE the altitude
+    floor but never lower it — the opposite of the intended freedom — and silently clamped a
+    requested 90 m floor down to 2 m."""
+    ceil = dict(policy.DEFAULT_LIMITS)
+    cur = dict(policy.DEFAULT_LIMITS)
+    raised, notes = policy.clamp_limits({"alt_min_m": 10.0}, ceil, cur)
+    assert raised["alt_min_m"] == pytest.approx(10.0) and notes == [], "tightening was refused"
+    lowered, notes = policy.clamp_limits({"alt_min_m": 0.1}, ceil, cur)
+    assert lowered["alt_min_m"] == pytest.approx(ceil["alt_min_m"])
+    assert any("floor" in n for n in notes)
+
+
+def test_zero_means_leave_this_one_alone():
+    """A page that only wants the radius should not have to know the other three, and a blank
+    box must not read as a request for zero."""
+    cur = dict(policy.DEFAULT_LIMITS)
+    out, _ = policy.clamp_limits({"radius_max_m": 100.0}, dict(policy.DEFAULT_LIMITS), cur)
+    for k in ("step_max_m", "alt_min_m", "alt_max_m"):
+        assert out[k] == cur[k]
+
+
+def test_an_inverted_band_is_refused_not_applied():
+    """A band that cannot contain anything is a lock-out, not a tightening."""
+    cur = dict(policy.DEFAULT_LIMITS)
+    out, notes = policy.clamp_limits({"alt_min_m": 90.0, "alt_max_m": 10.0},
+                                     dict(policy.DEFAULT_LIMITS), cur)
+    assert out["alt_min_m"] == cur["alt_min_m"] and out["alt_max_m"] == cur["alt_max_m"]
+    assert any("must exceed" in n for n in notes)
+
+
+def test_changing_limits_needs_no_interlock_and_works_on_the_ground():
+    """It moves nothing, and an operator who finds the envelope too tight mid-survey should
+    not have to land to widen it."""
+    assert policy.COMMAND_LIMITS not in policy.REQUIRES_INTERLOCK
+    assert policy.ALLOWED_FROM[policy.COMMAND_LIMITS] == frozenset({policy.IDLE, policy.HOVER})
+
+
+def test_the_publish_allowlist_is_still_exactly_one_topic():
+    """COMMAND_LIMITS is a variant of MissionCommand rather than a second writable topic, so
+    the property SIM-45 established is unchanged."""
+    allow = _load("allowlist2", REPO / "ros2_ws/src/webui/webui/allowlist.py")
+    assert allow.TOPICS_PUB == ["/mission/command"]
+    assert "/mission/limits" in allow.TOPICS_SUB, "the page must be able to READ the envelope"
+
+
+def test_held_keys_do_not_auto_repeat_into_a_runaway():
+    """MEASURED at 10.0 commands/sec from a held key — 20 m/s of commanded target movement
+    against MPC_XY_VEL_MAX = 12 m/s, so the hold point runs away and the aircraft chases it
+    flat out. That was the real runaway path; the radius fence only papered over it."""
+    app = (REPO / "ros2_ws/src/webui/webui/static/app.js").read_text()
+    handler = app[app.index("const KEYS = {"):]
+    handler = handler[:handler.index("el('step').addEventListener")]
+    assert "ev.repeat" in handler, "a held key still auto-repeats nudges"
+
+
+def test_the_fence_is_visible_before_it_bites():
+    """The reported symptom was "why can't I move forward", not "something stopped me" — the
+    aircraft slid silently along the circle with only a red line in the log."""
+    app = (REPO / "ros2_ws/src/webui/webui/static/app.js").read_text()
+    assert "updateFence" in app and "from home" in app
+    assert "showClamp" in app
+
+
+def test_manual_takeoff_is_relative_and_mission_takeoff_is_absolute():
+    """MEASURED FAILURE: the aircraft was parked on a rooftop at z = -18.58 (18.6 m above the
+    EKF origin, dist_bottom 0.10 m). The take-off box said 10 m, `_do_arm` targeted 10 m
+    ABOVE THE ORIGIN, and the command was a descent of 8.6 m into the roof. PX4 armed, never
+    climbed, auto-disarmed, and nothing reported an error — because nothing was in error.
+
+    Latent since the beginning and only reachable once SIM-47 let the aircraft land somewhere
+    other than where it launched.
+
+    Mission mode must keep the absolute reading: citysample-gate1 asks for takeoff_altitude_m
+    30.0 and then flies waypoints_enu at z = 30. A relative reading there would silently
+    change what every scenario means."""
+    src = (CONTROL / "offboard_control.py").read_text()
+    # manual: the absolute target is derived from the aircraft's current z
+    assert "self.takeoff_z = cur[2] + self.alt" in src
+    # mission: takeoff_z stays None and _do_arm falls back to the absolute parameter
+    arm = src[src.index("    def _do_arm(self)"):]
+    arm = arm[:arm.index("\n    def ")]
+    assert "self.alt if self.takeoff_z is None else self.takeoff_z" in arm, (
+        "the mission path must still use the absolute takeoff_altitude parameter")
+
+
+def test_the_page_says_which_altitude_it_means():
+    """'take-off altitude' meant two different things depending on where the aircraft was
+    standing, and the page did not say which."""
+    html = (REPO / "ros2_ws/src/webui/webui/static/index.html").read_text()
+    label = html[html.index('for="alt"'):]
+    label = label[:label.index("</label>")]
+    assert "above the aircraft" in label

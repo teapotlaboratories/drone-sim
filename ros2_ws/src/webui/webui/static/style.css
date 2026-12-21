@@ -39,7 +39,11 @@ figcaption {
   padding: .5rem .75rem; font: 12px var(--mono); color: var(--dim);
   border-bottom: 1px solid var(--line);
 }
-.viewport { aspect-ratio: 16 / 9; background: #0c0e11; display: grid; place-items: center; }
+/* `position: relative` is load-bearing: the joystick overlay is absolutely positioned and
+   anchors to the nearest positioned ancestor. Without it the sticks rendered against the
+   page and landed at the bottom, over the telemetry cards -- while every functional test
+   passed, because the commands they published were correct.            (SIM-51) */
+.viewport { position: relative; aspect-ratio: 16 / 9; background: #0c0e11; display: grid; place-items: center; }
 /* ALWAYS display:block -- never `display:none` until it has data.
    Chrome does not decode a multipart/x-mixed-replace stream into a hidden <img>, so
    "hide it until a frame arrives" is a deadlock: no frame arrives BECAUSE it is hidden.
@@ -191,3 +195,79 @@ code { font-family: var(--mono); color: var(--dim); }
   .cameras figure.spot, .cameras figure.thumb { grid-column: 1; grid-row: auto; }
   .cameras figure.thumb .legend, .cameras figure.thumb .fallback { display: revert; }
 }
+
+/* --- the envelope, and saying when it bites (SIM-50) --------------------------------- */
+.lims { display: grid; gap: .25rem; }
+.lims label { font: 11px var(--mono); color: var(--dim); white-space: nowrap; }
+.lims input {
+  width: 4.2rem; padding: .2rem .35rem; font: 11px var(--mono); color: var(--ink);
+  background: #12141a; border: 1px solid var(--line); border-radius: 4px;
+}
+.fence .padlabel em { font-style: normal; color: var(--dim); text-transform: none; letter-spacing: 0; }
+/* Amber once the aircraft is near the fence, red once it is on it -- so it is legible before
+   it bites, which a red line in the log strip was demonstrably not. */
+.fence.near .padlabel em { color: var(--warn); }
+.fence.at   .padlabel em { color: #fca5a5; font-weight: 600; }
+.clamp {
+  grid-column: 1 / -1; margin-top: .4rem; padding: .5rem .75rem; border-radius: 6px;
+  font: 12px var(--mono); color: #ffd9d4;
+  background: #3a1c18; border: 1px solid #7a3229;
+}
+.clamp.hidden { display: none; }
+
+/* --- joystick overlay (SIM-51) ------------------------------------------------------ */
+/* Drawn over whichever view is spotlighted. The element is MOVED into the promoted figure
+   rather than duplicated into all three, so there is one of it to keep in step. */
+.joy {
+  /* Anchored to .viewport, so it covers exactly the picture -- not the caption bar above it
+     nor the fallback text below, and not the whole figure, whose overflow:hidden would clip
+     sticks that hung past the bottom. */
+  position: absolute; inset: 0;
+  pointer-events: none;            /* only the sticks take input, not the whole frame */
+}
+.joy.hidden { display: none; }
+.stick {
+  position: absolute; bottom: 1.1rem; width: 112px; height: 112px; border-radius: 50%;
+  pointer-events: auto; touch-action: none;   /* or a drag scrolls the page instead of flying */
+  background: radial-gradient(circle, rgba(20,24,30,.62), rgba(10,12,16,.5));
+  border: 1px solid rgba(255,255,255,.22);
+  box-shadow: 0 2px 14px rgba(0,0,0,.45);
+  display: grid; place-items: center; cursor: grab;
+}
+.stick:active { cursor: grabbing; }
+.stick.left  { left: 1.1rem; }
+.stick.right { right: 1.1rem; }
+.stick .knob {
+  width: 46px; height: 46px; border-radius: 50%;
+  background: rgba(233,238,245,.9); border: 1px solid rgba(0,0,0,.35);
+  box-shadow: 0 1px 6px rgba(0,0,0,.5);
+  transition: transform .08s ease-out;   /* only for the snap back; drags set it directly */
+}
+.stick.dragging .knob { transition: none; background: #35c2c8; }
+.stick .axes {
+  position: absolute; inset: 0; display: grid; place-items: center;
+  font: 9px var(--mono); color: rgba(255,255,255,.4); pointer-events: none;
+}
+.stick .axes b { position: absolute; font-weight: 400; }
+.stick .axes .n { top: 5px } .stick .axes .s { bottom: 5px }
+.stick .axes .w { left: 6px } .stick .axes .e { right: 6px }
+/* Inert unless the aircraft is holding station -- the same rule the D-pad follows. */
+.joy.off { opacity: .3; }
+.joy.off .stick { pointer-events: none; }
+#joy-toggle[aria-pressed="true"] { background: var(--go); color: #fff; border-color: transparent; }
+
+/* --- source-rate badge on each video (SIM-55) ---------------------------------------- */
+/* Sits in the corner of the picture so a slow pane is attributable at a glance, instead of
+   by four separate measurements at a terminal. Anchored to .viewport, which has been a
+   positioning context since the joystick overlay. */
+.hzbadge {
+  position: absolute; top: .4rem; right: .5rem; z-index: 2;
+  padding: .15rem .4rem; border-radius: 4px;
+  font: 10px var(--mono); color: rgba(255,255,255,.8);
+  background: rgba(0,0,0,.55); border: 1px solid rgba(255,255,255,.14);
+  pointer-events: none;
+}
+/* Amber when a stream is running well under what it is capped at -- that is the shape of a
+   renderer or an RPC struggling, as opposed to a cap doing its job. */
+.hzbadge.slow { color: #f3d9a4; border-color: rgba(217,164,65,.5); }
+.hzbadge.dead { color: #fca5a5; border-color: rgba(192,69,58,.5); }

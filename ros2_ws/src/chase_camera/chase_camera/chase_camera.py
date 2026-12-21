@@ -58,7 +58,7 @@ from sensor_msgs.msg import CompressedImage
 # The frame splitter and the display check live in `webui/mjpeg.py`, which imports no ROS --
 # so CI can test them. This module cannot be imported off-target because of rclpy above, and
 # a test that needs the target can only ever pass on the target.
-from chase_camera.mjpeg import MAX_BUFFER_BYTES, split_frames, x_display_reachable
+from chase_camera.mjpeg import ffmpeg_cmd, MAX_BUFFER_BYTES, split_frames, x_display_reachable
 
 
 class ChaseCamera(Node):
@@ -66,10 +66,21 @@ class ChaseCamera(Node):
         super().__init__("chase_camera")
 
         self.declare_parameter("display", ":77")       # matches sim_up.sh DISPLAY_NUM default
-        self.declare_parameter("fps", 10.0)
-        self.declare_parameter("quality", 6)           # ffmpeg -q:v, 2 (best) .. 31 (worst)
-        self.declare_parameter("width", 0)             # 0 = the screen's own size
-        self.declare_parameter("height", 0)
+        # 30 fps at 1280x720 q=12. Measured on this bench at 30 fps, the whole chain end to
+        # end (ffmpeg -> CompressedImage -> web_video_server -> browser):
+        #
+        #     1920x1080 q=6    26.20 Mbit/s     1280x720 q=12     5.05 Mbit/s
+        #     1920x1080 q=12   17.62 Mbit/s     1280x720 q=18     3.68 Mbit/s
+        #
+        # All four held 30.0 Hz, so the choice is purely bandwidth against sharpness, and
+        # 720p is 3.5x cheaper than 1080p at the same quality setting for a picture that is
+        # already being scaled down into a browser pane. 5 Mbit/s also stays usable over the
+        # operator's VPN, which 26 Mbit/s does not.                                (SIM-56)
+        self.declare_parameter("fps", 30.0)
+        self.declare_parameter("quality", 12)          # ffmpeg -q:v, 2 (best) .. 31 (worst)
+        # 0 = the screen's own size. Non-zero SCALES (see _start), it does not crop.
+        self.declare_parameter("width", 1280)
+        self.declare_parameter("height", 720)
         self.declare_parameter("topic", "/chase/image/compressed")
         self.declare_parameter("frame_id", "chase")
 
@@ -137,17 +148,9 @@ class ChaseCamera(Node):
     # -- the grab --------------------------------------------------------------------
 
     def _start(self) -> None:
-        w = int(self.get_parameter("width").value)
-        h = int(self.get_parameter("height").value)
-        cmd = ["ffmpeg", "-hide_banner", "-loglevel", "error",
-               "-f", "x11grab", "-framerate", str(self.fps)]
-        if w > 0 and h > 0:
-            cmd += ["-video_size", f"{w}x{h}"]
-        cmd += ["-i", self.display,
-                # mjpeg, not mpjpeg: the multipart wrapper adds headers this node would only
-                # have to skip, and the frames are cut on the JPEG markers regardless.
-                "-c:v", "mjpeg", "-q:v", str(self.quality), "-f", "mjpeg", "pipe:1"]
-
+        cmd = ffmpeg_cmd(self.display, self.fps, self.quality,
+                         int(self.get_parameter("width").value),
+                         int(self.get_parameter("height").value))
         env = dict(os.environ, DISPLAY=self.display)
         self.proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env)
         self.get_logger().info(
