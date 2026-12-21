@@ -76,9 +76,14 @@ function put(id, value) {
 
 const ros = new ROSLIB.Ros({ url: `ws://${HOST}:${PORTS.rosbridge}` });
 let connected = false;
+// PX4's arming state from vehicle_status_v1; null until it reports, and again after a
+// disconnect, so a reconnect never acts on the old value.        (SIM-58, PR 69 review)
+let px4Armed = null;
+const ARMING_STATE_ARMED = 2;   // px4_msgs VehicleStatus.ARMING_STATE_ARMED
 
 function setLink(up, text) {
   connected = up;
+  if (!up) px4Armed = null;
   const node = el('link');
   node.textContent = 'rosbridge: ' + text;
   node.className = 'link ' + (up ? 'link-up' : 'link-down');
@@ -321,10 +326,10 @@ const NAV = {
   14: 'OFFBOARD', 17: 'AUTO.TAKEOFF', 18: 'AUTO.LAND',
 };
 subscribe('/fmu/out/vehicle_status_v1', 'px4_msgs/msg/VehicleStatus', (m) => {
-  put('t-armed', m.arming_state === 2 ? 'ARMED' : 'disarmed');
+  put('t-armed', m.arming_state === ARMING_STATE_ARMED ? 'ARMED' : 'disarmed');
   // TAKE OFF also waits on PX4's own arming state. The controller now holds FAILED until
   // PX4 disarms, and this is the page's half of the same rule.               (SIM-58)
-  px4Armed = m.arming_state === 2;
+  px4Armed = m.arming_state === ARMING_STATE_ARMED;
   refreshButtons();
   put('t-nav', `${NAV[m.nav_state] ?? 'state ' + m.nav_state} (${m.nav_state})`);
 });
@@ -347,7 +352,8 @@ subscribe('/fmu/out/battery_status', 'px4_msgs/msg/BatteryStatus', (m) => {
 // look wrong, never makes the aircraft do the wrong thing.
 const ALLOWED = {
   takeoff: new Set(['idle']),
-  land: new Set(['hover', 'takeoff', 'stream_setpoints', 'request_offboard', 'arm']),
+  // ...and from a held failure, so the operator can always bring the aircraft down (SIM-58).
+  land: new Set(['hover', 'takeoff', 'stream_setpoints', 'request_offboard', 'arm', 'failed']),
   hold: new Set(['hover']),
   move: new Set(['hover']),
   limits: new Set(['idle', 'hover']),
@@ -358,7 +364,6 @@ const STATE_NAMES = {
 };
 
 let flightState = null;
-let px4Armed = null;   // PX4's arming state from vehicle_status_v1; null until it reports
 
 const commandTopic = new ROSLIB.Topic({
   ros, name: '/mission/command', messageType: 'drone_interfaces/msg/MissionCommand',
@@ -389,6 +394,8 @@ function refreshButtons() {
     el('btn-' + cmd).disabled = !connected || !ALLOWED[cmd].has(flightState);
   }
   if (px4Armed !== false) el('btn-takeoff').disabled = true;
+  el('btn-takeoff').title = px4Armed === null ? 'waiting for PX4 to report its arming state'
+    : px4Armed ? 'PX4 reports the aircraft armed' : '';
   // The whole movement block greys out unless the aircraft is holding station. MOVE is
   // accepted from HOVER only -- this just makes that visible rather than letting an operator
   // press into a refusal.

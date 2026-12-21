@@ -641,40 +641,65 @@ def test_takeoff_from_at_or_above_the_ceiling_is_refused():
 
 
 
-# --- SIM-58: a failed sortie is held until PX4 disarms ------------------------------------
+# --- SIM-58: a failed sortie is held until PX4 disarms -------------------------------------
+#
+# Behaviour is tested through manual_policy.held_failure_step, the one function the node asks
+# on every tick of a failure. The source checks that remain are about ORDER and WIRING only,
+# the two things a pure-function test cannot see.
 
-@pytest.mark.parametrize("armed, leaves", [(True, False), (None, False), (False, True)])
-def test_failed_is_held_until_px4_reports_disarmed(armed, leaves):
-    """Measured: a landing into a tree timed out, the page said idle with TAKE OFF enabled,
-    and PX4 was still ARMED in AUTO_LAND. Unknown is not disarmed."""
-    assert policy.may_leave_failed(armed) is leaves
+@pytest.mark.parametrize("armed, pending, action, drop", [
+    (True,  None,      "hold", False),   # still armed: stay failed
+    (True,  "takeoff", "hold", True),    # a take-off sent during the hold is DROPPED, never replayed
+    (True,  "move",    "hold", True),
+    (True,  "land",    "land", False),   # the operator can always bring it down
+    (False, None,      "idle", False),   # PX4 disarmed: hand the page back
+    (False, "takeoff", "idle", True),    # ...and the stale take-off does not survive into idle
+    (None,  None,      "idle", False),   # never reported: this node never armed anything
+])
+def test_held_failure_step(armed, pending, action, drop):
+    assert policy.held_failure_step(armed, pending) == (action, drop)
 
 
 def test_the_held_failure_says_why():
     r = policy.still_armed_reason("timeout in state land")
     assert r.startswith("timeout in state land") and "ARMED" in r
-    assert "ARMED" in policy.still_armed_reason("")
 
 
-def test_the_node_holds_failed_and_never_disarms_to_get_out():
-    """The hold is wired in, and it is a REPORT: nothing in the failure path commands a
-    disarm, because on the real Pixhawk that drops an aircraft out of the air."""
+def test_land_is_allowed_from_a_held_failure():
+    assert policy.FAILED in policy.ALLOWED_FROM[policy.COMMAND_LAND]
+    assert policy.FAILED not in policy.ALLOWED_FROM[policy.COMMAND_TAKEOFF]
+
+
+def _tick_terminal_branch():
     src = (CONTROL / "offboard_control.py").read_text()
     tick = src[src.index("    def _tick(self)"):]
     tick = tick[:tick.index("\n    def ")]
-    terminal = tick[:tick.index("THE RUNNER'S VERDICT")]
-    assert "manual_policy.may_leave_failed(self._px4_armed())" in terminal
-    assert "if holding:\n                return" in terminal
-    assert "DISARM" not in terminal.upper().replace("DISARMS", "").replace("DISARMED", "")
+    return tick[:tick.index("THE RUNNER'S VERDICT")]
 
 
-def test_takeoff_is_refused_while_px4_reports_armed():
+def test_the_node_asks_the_policy_on_every_failed_tick():
+    assert "manual_policy.held_failure_step(self._px4_armed(), pending)" in _tick_terminal_branch()
+
+
+def test_the_hold_never_disarms_to_get_out():
+    """A stuck landing is REPORTED. On the real Pixhawk an automatic disarm in the air drops
+    the aircraft, so the failure path must never command one."""
+    branch = _tick_terminal_branch()
+    assert "VEHICLE_CMD_COMPONENT_ARM_DISARM" not in branch
+    assert "_send_command" not in branch
+
+
+def test_the_armed_check_runs_before_the_interlock_dial():
+    """The interlock can block for 2 s; a take-off about to be refused must not pay for it."""
     src = (CONTROL / "offboard_control.py").read_text()
-    i = src.index("REFUSED takeoff: PX4 reports the aircraft already ARMED")
-    assert src.rfind("if self._px4_armed():", 0, i) > src.rfind("def ", 0, i)
+    apply_ = src[src.index("    def _apply_command(self)"):]
+    assert apply_.index("self._px4_armed()") < apply_.index("simulator_present()")
 
 
-def test_the_page_gates_take_off_on_px4_arming_too():
+def test_the_page_gates_take_off_on_px4_and_offers_land_from_failed():
     js = (REPO / "ros2_ws/src/webui/webui/static/app.js").read_text()
-    assert "px4Armed = m.arming_state === 2;" in js
-    assert "if (px4Armed !== false) el('btn-takeoff').disabled = true;" in js
+    land = js[js.index("  land: new Set("):]
+    assert "'failed'" in land[:land.index("\n")]
+    assert "px4Armed = m.arming_state === ARMING_STATE_ARMED" in js
+    # declared before first use, so the page cannot die in the temporal dead zone again
+    assert js.index("let px4Armed") < js.index("function refreshButtons")

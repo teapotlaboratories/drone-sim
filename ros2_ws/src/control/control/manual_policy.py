@@ -18,6 +18,7 @@ join this file cannot make on its own without importing a generated message.
 import math
 
 COMMAND_TAKEOFF = "takeoff"
+FAILED = "failed"
 COMMAND_LAND = "land"
 COMMAND_HOLD = "hold"
 
@@ -41,7 +42,9 @@ ALLOWED_FROM: dict = {
     # LAND from the whole climb, not just from HOVER. An operator watching a drone rise into
     # a tree must not have to wait for it to finish arriving before being allowed to stop it
     # -- that is the SIM-44 failure, and it is a large part of why this interface exists.
-    COMMAND_LAND: frozenset({HOVER, TAKEOFF, STREAM_SETPOINTS, REQUEST_OFFBOARD, ARM}),
+    # ...and from a held FAILED (SIM-58): the hold must never leave the operator unable to bring
+    # the aircraft down. The node applies this one in its terminal branch (held_failure_step).
+    COMMAND_LAND: frozenset({HOVER, TAKEOFF, STREAM_SETPOINTS, REQUEST_OFFBOARD, ARM, FAILED}),
     COMMAND_HOLD: frozenset({HOVER}),
 }
 
@@ -312,10 +315,26 @@ def takeoff_target(current_z, altitude_m, limits=None):
 # So FAILED is held until PX4 itself reports the aircraft disarmed. Nothing is sent to make
 # that happen: a stuck landing is reported, never "fixed" by a disarm the operator did not
 # ask for -- on the real Pixhawk an automatic disarm in the air drops the aircraft.
-def may_leave_failed(px4_armed):
-    """True when a failed manual sortie may return to IDLE. `px4_armed` is True, False, or
-    None when PX4 has not reported an arming state at all -- unknown is not disarmed."""
-    return px4_armed is False
+def held_failure_step(px4_armed, pending):
+    """What one tick of a FAILED manual sortie does. Returns (action, drop_pending).
+
+    action is one of
+      "idle" -- PX4 reports disarmed, or has never reported at all: hand the page back. A node
+                that never saw an arming state never armed anything (arming waits on PX4
+                reporting ARMED), so "unknown" here is a dead link, not a flying aircraft.
+      "land" -- PX4 still reports armed and the operator asked to LAND: apply it. The hold must
+                never be a dead end. (PR 69 review)
+      "hold" -- PX4 still reports armed: stay FAILED and say so.
+
+    drop_pending is True when a queued command must be DISCARDED rather than kept: anything
+    queued during a hold is stale by the time the hold ends, and replaying a TAKEOFF minutes
+    later is exactly the surprise the single-slot queue exists to prevent.   (PR 69 review)
+    """
+    if px4_armed is not True:
+        return "idle", pending is not None
+    if pending == COMMAND_LAND:
+        return "land", False
+    return "hold", pending is not None
 
 
 def still_armed_reason(reason):
