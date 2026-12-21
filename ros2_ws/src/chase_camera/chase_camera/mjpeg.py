@@ -98,7 +98,11 @@ def ffmpeg_cmd(display: str, fps: float, quality: int, width: int, height: int) 
     cmd = ["ffmpeg", "-hide_banner", "-loglevel", "error",
            "-f", "x11grab", "-framerate", str(fps), "-i", display]
     if width > 0 and height > 0:
-        cmd += ["-vf", f"scale={width}:{height}:flags=fast_bilinear"]
+        # Fit INSIDE width x height, keeping the screen's aspect ratio. A bare scale=WxH
+        # squashed any display that was not 16:9 -- distorting the one video this project
+        # judges flights by.                                                  (PR 68 review)
+        cmd += ["-vf", f"scale={width}:{height}:force_original_aspect_ratio=decrease"
+                       f":force_divisible_by=2:flags=fast_bilinear"]
     # mjpeg, not mpjpeg: the multipart wrapper adds headers this node would only have to
     # skip, and the frames are cut on the JPEG markers regardless.
     cmd += ["-c:v", "mjpeg", "-q:v", str(quality), "-f", "mjpeg", "pipe:1"]

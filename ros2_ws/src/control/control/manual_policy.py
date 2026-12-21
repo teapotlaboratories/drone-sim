@@ -228,14 +228,24 @@ def clamp_move(current_enu, home_enu, delta_enu, limits=None):
     # 3. radius around HOME, measured horizontally only -- the altitude band already owns the
     #    vertical, and a spherical bound would shrink the usable area as the aircraft climbed,
     #    which is the opposite of what a survey wants.
+    #
+    # A FENCE, NOT A MAGNET, for the same reason as the altitude band above.     (PR 68 review)
+    # The limits can be tightened mid-flight. Hovering 400 m out, shrinking the radius to 50
+    # and then nudging -- even a pure yaw -- used to pull the target 350 m home in ONE
+    # setpoint, straight past step_max_m and through whatever stood in the way. So the
+    # effective radius includes wherever the hold point already is: moving further out is
+    # refused, moving inward works normally, and the real radius applies once back inside.
     hx, hy = float(home_enu[0]), float(home_enu[1])
     r = math.hypot(x - hx, y - hy)
     rmax = float(lim["radius_max_m"])
-    if r > rmax:
-        scale = rmax / r
+    r_start = math.hypot(float(current_enu[0]) - hx, float(current_enu[1]) - hy)
+    rmax_eff = max(rmax, r_start)
+    if r > rmax_eff:
+        scale = rmax_eff / r
         x = hx + (x - hx) * scale
         y = hy + (y - hy) * scale
-        notes.append(f"radius {r:.1f} m -> fence {rmax:.1f} m")
+        notes.append(f"radius {r:.1f} m -> fence {rmax:.1f} m" if rmax_eff == rmax
+                     else f"radius {r:.1f} m -> no further out than {rmax_eff:.1f} m")
 
     return (x, y, z), notes
 
@@ -251,3 +261,43 @@ def clamp_yaw_step(delta_rad, limits=None):
         return math.copysign(cap, d), (
             f"yaw step {math.degrees(d):+.0f} deg -> {math.degrees(math.copysign(cap, d)):+.0f} deg")
     return d, None
+
+
+# --- the order commands are allowed to replace each other ------------------------------
+#
+# The node keeps ONE pending command, applied on the next 20 Hz tick. While a joystick is
+# held the page sends a MOVE every 200 ms, so a LAND pressed in between could be overwritten
+# by the next MOVE before the tick saw it -- the aircraft kept flying, and the only trace was
+# a warning in the log. Found in the PR 68 review, never flown.                (PR 68 review)
+#
+# A MOVE is the least important thing the page can say. It may replace another MOVE (the
+# newer nudge is the one the operator means), but never a flight command or a limits change.
+YIELDS_TO_EVERYTHING = frozenset({"move"})
+
+
+def supersedes(pending, incoming):
+    """Should `incoming` replace the queued `pending` command? Both are lower-case names."""
+    if pending is None:
+        return True
+    return not (incoming in YIELDS_TO_EVERYTHING and pending not in YIELDS_TO_EVERYTHING)
+
+
+def takeoff_target(current_z, altitude_m, limits=None):
+    """Where a manual take-off climbs to, ENU z, or None to refuse, plus a note.
+
+    Relative to the aircraft (SIM-53), and held under the advertised ceiling. From a 114 m roof
+    a 120 m request used to climb to 234 m, past the 120 m ceiling the page displays -- and the
+    widened band in clamp_move then treated 234 m as legal.                    (PR 68 review)
+    """
+    lim = dict(DEFAULT_LIMITS)
+    if limits:
+        lim.update({k: v for k, v in limits.items() if v is not None})
+    ceiling = float(lim["alt_max_m"])
+    want = float(current_z) + float(altitude_m)
+    if want <= ceiling:
+        return want, ""
+    if ceiling <= float(current_z) + 1.0:
+        return None, (f"refused take-off: the aircraft is at {current_z:.1f} m and the ceiling "
+                      f"is {ceiling:.1f} m -- raise the ceiling first")
+    return ceiling, f"take-off {want:.1f} m -> ceiling {ceiling:.1f} m"
+

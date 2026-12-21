@@ -386,6 +386,9 @@ function refreshButtons() {
   // The whole movement block greys out unless the aircraft is holding station. MOVE is
   // accepted from HOVER only -- this just makes that visible rather than letting an operator
   // press into a refusal.
+  // Limits are accepted in idle and hover only; offering the button elsewhere let the page
+  // say "sent" for a change the aircraft refused.                             (PR 68 review)
+  el('lim-apply').disabled = !connected || !ALLOWED.limits.has(flightState);
   const canMove = connected && ALLOWED.move.has(flightState);
   el('mover').classList.toggle('off', !canMove);
   if (joy) joy.classList.toggle('off', !canMove);
@@ -457,10 +460,12 @@ window.addEventListener('keydown', (ev) => {
   // that tops out at MPC_XY_VEL_MAX = 12 m/s. The hold point runs away and the vehicle
   // chases it flat out until the key comes up. That is the real runaway path; the radius
   // fence was only ever papering over it.                                       (SIM-50)
-  if (ev.repeat) { ev.preventDefault(); return; }
   const d = KEYS[ev.key.toLowerCase()];
+  // Only flight keys are swallowed. Checking repeat first cancelled EVERY held key, so a
+  // held arrow or Page Down scrolled once and stopped.                        (PR 68 review)
   if (!d) return;
   ev.preventDefault();
+  if (ev.repeat) return;
   nudge(d);
 });
 
@@ -619,6 +624,7 @@ function updateFence(x_enu, y_enu) {
 }
 
 el('lim-apply').addEventListener('click', () => {
+  if (!connected || !ALLOWED.limits.has(flightState)) return;
   const num = (id) => { const v = parseFloat(el(id).value); return isFinite(v) && v > 0 ? v : 0.0; };
   commandTopic.publish(new ROSLIB.Message({
     header: { stamp: { sec: 0, nanosec: 0 }, frame_id: 'map' },
@@ -630,7 +636,9 @@ el('lim-apply').addEventListener('click', () => {
     limit_alt_min_m: num('lim-altmin'),
     limit_alt_max_m: num('lim-altmax'),
   }));
-  say('sent new limits');
+  // The boxes follow the latched /mission/limits, so what they show after this is what the
+  // aircraft accepted, not what was typed.
+  say('asked for new limits; the boxes show what the aircraft accepts');
 });
 
 /* ------------------------------------------------- simulation & camera rates (SIM-55) */

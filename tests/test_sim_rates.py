@@ -84,3 +84,27 @@ def test_caps_are_ceilings_not_targets():
     assert float(_default(
         (REPO / "ros2_ws/src/depth_view/launch/depth_view.launch.py").read_text(),
         "max_hz")) >= 30.0
+
+
+# --- PR 68 review: a stopped stream must stop reading as alive ------------------------
+
+import importlib.util as _ilu
+_spec = _ilu.spec_from_file_location("rates", REPO / "ros2_ws/src/sim_stats/sim_stats/rates.py")
+rates = _ilu.module_from_spec(_spec); _spec.loader.exec_module(rates)
+
+
+def test_a_live_stream_reads_its_rate():
+    stamps = [i / 30 for i in range(31)]                 # 30 Hz for one second
+    assert abs(rates.hz(stamps, now=1.0 + 1 / 30) - 30.0) < 0.01
+
+
+def test_a_stream_that_just_stopped_reads_no_data():
+    """ffmpeg dies: the old version kept reporting 30 Hz until the last frame aged out."""
+    stamps = [i / 30 for i in range(31)]
+    assert rates.hz(stamps, now=1.0 + 1.5) == rates.NO_DATA
+
+
+def test_a_slow_stream_is_not_mistaken_for_a_stopped_one():
+    stamps = [i * 0.5 for i in range(9)]                 # 2 Hz, last frame 0.4 s ago
+    assert abs(rates.hz(stamps, now=4.4) - 2.0) < 0.01
+

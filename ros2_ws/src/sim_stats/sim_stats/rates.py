@@ -14,20 +14,29 @@ The judgement is mostly about what to report when there is nothing to report.
 NO_DATA = -1.0
 
 
-def hz(stamps, window_s: float) -> float:
+def hz(stamps, now: float) -> float:
     """Frames per second from arrival times, or NO_DATA.
 
-    Uses the SPAN OF THE SAMPLES, not the nominal window: a topic that delivered 5 frames and
-    then stopped 3 seconds ago would otherwise report 5/window and look alive. Requires two
-    samples, because one frame gives an interval of nothing.
+    Uses the span of the samples, so a stream that started half-way through the window is not
+    under-reported. Requires two samples, because one frame gives an interval of nothing.
+
+    STALENESS IS JUDGED AGAINST `now`, not against the samples.                (PR 68 review)
+    The first version divided by the samples' own span only, so a chase camera whose ffmpeg
+    had just died kept reporting its full 30 Hz until the last frame aged out of the window --
+    a healthy badge over a frozen pane, the exact misreading this node exists to stop. A
+    stream silent for longer than three of its own intervals (and at least one second) has
+    stopped, and says so.
     """
     if len(stamps) < 2:
         return NO_DATA
-    span = stamps[-1] - stamps[0]
+    first, last = stamps[0], stamps[-1]
+    span = last - first
     if span <= 0:
         return NO_DATA
-    # n-1 intervals across the span, not n/window.
-    return (len(stamps) - 1) / span
+    rate = (len(stamps) - 1) / span
+    if now - last > max(1.0, 3.0 / rate):
+        return NO_DATA
+    return rate
 
 
 def realtime_factor(sim_delta: float, wall_delta: float) -> float:

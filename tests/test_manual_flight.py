@@ -572,8 +572,10 @@ def test_manual_takeoff_is_relative_and_mission_takeoff_is_absolute():
     30.0 and then flies waypoints_enu at z = 30. A relative reading there would silently
     change what every scenario means."""
     src = (CONTROL / "offboard_control.py").read_text()
-    # manual: the absolute target is derived from the aircraft's current z
-    assert "self.takeoff_z = cur[2] + self.alt" in src
+    # manual: the target is computed from the aircraft's current z, by the policy function
+    assert "manual_policy.takeoff_target(cur[2], self.alt" in src
+    z, _ = policy.takeoff_target(18.58, 10.0)
+    assert z == pytest.approx(28.58), "10 m from a roof at 18.58 m is a climb to 28.58 m"
     # mission: takeoff_z stays None and _do_arm falls back to the absolute parameter
     arm = src[src.index("    def _do_arm(self)"):]
     arm = arm[:arm.index("\n    def ")]
@@ -588,3 +590,52 @@ def test_the_page_says_which_altitude_it_means():
     label = html[html.index('for="alt"'):]
     label = label[:label.index("</label>")]
     assert "above the aircraft" in label
+
+
+# --- PR 68 review: two runaway-shaped defects and a ceiling that did not hold ---------
+
+def test_shrinking_the_radius_mid_flight_does_not_drag_the_aircraft_home():
+    """Hovering 400 m out, radius tightened to 50, then a pure yaw (delta 0,0,0): the old
+    radius clamp pulled the target 350 m home in one setpoint, past step_max_m."""
+    lim = {"radius_max_m": 50.0}
+    target, notes = policy.clamp_move((400.0, 0.0, 30.0), (0.0, 0.0), (0.0, 0.0, 0.0), lim)
+    assert target[:2] == pytest.approx((400.0, 0.0)), "a zero delta must not move the aircraft"
+    assert notes == []
+    # moving further out is still refused ...
+    target, notes = policy.clamp_move((400.0, 0.0, 30.0), (0.0, 0.0), (10.0, 0.0, 0.0), lim)
+    assert math.hypot(*target[:2]) == pytest.approx(400.0) and notes
+    # ... and moving inward works normally, by the requested step and no more
+    target, _ = policy.clamp_move((400.0, 0.0, 30.0), (0.0, 0.0), (-10.0, 0.0, 0.0), lim)
+    assert target[:2] == pytest.approx((390.0, 0.0))
+
+
+def test_the_radius_still_bites_from_inside():
+    target, notes = policy.clamp_move((40.0, 0.0, 30.0), (0.0, 0.0), (20.0, 0.0, 0.0),
+                                      {"radius_max_m": 50.0})
+    assert math.hypot(*target[:2]) == pytest.approx(50.0) and notes
+
+
+@pytest.mark.parametrize("pending", ["land", "hold", "takeoff", "limits"])
+def test_a_move_never_displaces_a_queued_flight_command(pending):
+    """A held joystick sends a MOVE every 200 ms into a single pending slot; a LAND pressed in
+    between was overwritten before the 20 Hz tick saw it."""
+    assert policy.supersedes(pending, "move") is False
+
+
+def test_flight_commands_and_newer_moves_still_replace():
+    assert policy.supersedes("move", "land") is True
+    assert policy.supersedes("move", "move") is True, "the newer nudge is the one meant"
+    assert policy.supersedes(None, "move") is True
+    assert policy.supersedes("hold", "land") is True
+
+
+def test_takeoff_is_held_under_the_ceiling():
+    """From a 114 m roof a 120 m request climbed to 234 m, past the advertised 120 m."""
+    z, note = policy.takeoff_target(114.0, 120.0, {"alt_max_m": 120.0})
+    assert z == pytest.approx(120.0) and "ceiling" in note
+
+
+def test_takeoff_from_at_or_above_the_ceiling_is_refused():
+    z, note = policy.takeoff_target(130.0, 10.0, {"alt_max_m": 120.0})
+    assert z is None and "refused" in note
+

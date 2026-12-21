@@ -378,9 +378,14 @@ class OffboardControl(Node):
             self.get_logger().warning(
                 f"ignoring unknown command {cmd!r}; known: {sorted(MANUAL_TRANSITIONS)}")
             return
-        if self.pending_command is not None:
-            self.get_logger().warning(
-                f"dropping queued {self.pending_command.command!r}, superseded by {cmd!r}")
+        pending = None if self.pending_command is None else self.pending_command.command
+        if not manual_policy.supersedes(pending, cmd):
+            # A MOVE never displaces a queued flight command: a LAND pressed while a stick is
+            # held must survive the next stick tick.                       (PR 68 review)
+            self.get_logger().warning(f"dropping {cmd!r}: {pending!r} is queued and wins")
+            return
+        if pending is not None:
+            self.get_logger().warning(f"dropping queued {pending!r}, superseded by {cmd!r}")
         msg.command = cmd
         self.pending_command = msg
         self.get_logger().info(f"command received: {cmd}")
@@ -755,7 +760,11 @@ class OffboardControl(Node):
         # a building -- and a 10 m command then asked for a descent of 8.6 m INTO the roof.
         # PX4 armed, never climbed, auto-disarmed, and nothing reported an error because
         # nothing was in error: it flew exactly what it was told.
-        self.takeoff_z = cur[2] + self.alt
+        target_z, note = manual_policy.takeoff_target(cur[2], self.alt, self.move_limits)
+        if target_z is None:
+            self.get_logger().error(note.upper()[:1] + note[1:])
+            return
+        self.takeoff_z = target_z
         # Home is re-read at every takeoff rather than kept from start-up. The vehicle may
         # have been landed somewhere else, or moved; a stale home would fly it back to a
         # position nobody asked for.
@@ -766,8 +775,10 @@ class OffboardControl(Node):
         self.target_yaw_enu = 0.0
         # The fence is centred on home, and home is re-read here, so the circle follows the
         # aircraft between sorties. Republished so the page's distance readout re-centres too.
-        self.last_clamp = ""
+        self.last_clamp = note
         self._publish_limits()
+        if note:
+            self.get_logger().warning(note)
         self.get_logger().info(
             f"takeoff commanded to {self.alt} m above the aircraft "
             f"(ENU z {cur[2]:.2f} -> {self.takeoff_z:.2f}) "
