@@ -639,3 +639,42 @@ def test_takeoff_from_at_or_above_the_ceiling_is_refused():
     z, note = policy.takeoff_target(130.0, 10.0, {"alt_max_m": 120.0})
     assert z is None and "refused" in note
 
+
+
+# --- SIM-58: a failed sortie is held until PX4 disarms ------------------------------------
+
+@pytest.mark.parametrize("armed, leaves", [(True, False), (None, False), (False, True)])
+def test_failed_is_held_until_px4_reports_disarmed(armed, leaves):
+    """Measured: a landing into a tree timed out, the page said idle with TAKE OFF enabled,
+    and PX4 was still ARMED in AUTO_LAND. Unknown is not disarmed."""
+    assert policy.may_leave_failed(armed) is leaves
+
+
+def test_the_held_failure_says_why():
+    r = policy.still_armed_reason("timeout in state land")
+    assert r.startswith("timeout in state land") and "ARMED" in r
+    assert "ARMED" in policy.still_armed_reason("")
+
+
+def test_the_node_holds_failed_and_never_disarms_to_get_out():
+    """The hold is wired in, and it is a REPORT: nothing in the failure path commands a
+    disarm, because on the real Pixhawk that drops an aircraft out of the air."""
+    src = (CONTROL / "offboard_control.py").read_text()
+    tick = src[src.index("    def _tick(self)"):]
+    tick = tick[:tick.index("\n    def ")]
+    terminal = tick[:tick.index("THE RUNNER'S VERDICT")]
+    assert "manual_policy.may_leave_failed(self._px4_armed())" in terminal
+    assert "if holding:\n                return" in terminal
+    assert "DISARM" not in terminal.upper().replace("DISARMS", "").replace("DISARMED", "")
+
+
+def test_takeoff_is_refused_while_px4_reports_armed():
+    src = (CONTROL / "offboard_control.py").read_text()
+    i = src.index("REFUSED takeoff: PX4 reports the aircraft already ARMED")
+    assert src.rfind("if self._px4_armed():", 0, i) > src.rfind("def ", 0, i)
+
+
+def test_the_page_gates_take_off_on_px4_arming_too():
+    js = (REPO / "ros2_ws/src/webui/webui/static/app.js").read_text()
+    assert "px4Armed = m.arming_state === 2;" in js
+    assert "if (px4Armed !== false) el('btn-takeoff').disabled = true;" in js

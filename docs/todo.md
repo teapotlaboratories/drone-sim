@@ -4435,7 +4435,10 @@ takeoff case has a different root (the two failures are 2 of 7, so the rate is l
 
 ## `SIM-58` — a failed manual landing leaves the page saying idle while PX4 is still armed
 
-**Status:** 🔵 **OPEN, filed 2026-12-20.** Found by the PR 68 manual sortie (SITL).
+**Status:** 🟢 **FIXED on branch, 2026-12-21 — owner chose "hold the failure".** A failed manual
+sortie stays `failed` until PX4 reports the aircraft disarmed; nothing is sent to force it.
+TAKE OFF is refused while PX4 reports armed, in the node and on the page. The rule is
+`manual_policy.may_leave_failed` (unknown is not disarmed). Found by the PR 68 manual sortie (SITL).
 
 The sortie nudged the aircraft about 11 m forward from the CitySample spawn and pressed LAND
 under a held stick. LAND was taken (the PR 68 fix held, ten later stick moves refused), but the
