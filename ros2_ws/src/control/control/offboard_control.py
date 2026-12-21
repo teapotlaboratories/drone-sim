@@ -314,6 +314,7 @@ class OffboardControl(Node):
         # longer see. The newest instruction wins and the rest are dropped, loudly.
         self.pending_command: MissionCommand | None = None
         self.terminal_reported = False   # see _enter (SIM-58)
+        self.failure_base = ""
         self.manual_ready = False
         # The commanded ENU yaw. 0.0 is what every setpoint has carried since this node was
         # written (`_publish_setpoint`'s default), so a mission run is bit-for-bit unchanged;
@@ -472,6 +473,7 @@ class OffboardControl(Node):
 
     def _fail(self, reason: str) -> None:
         self.failure_reason = reason
+        self.failure_base = reason   # the reason before any "still armed" suffix (SIM-58)
         self.get_logger().error(f"FAILED: {reason}")
         self._enter(State.FAILED)
 
@@ -494,16 +496,29 @@ class OffboardControl(Node):
             # into a tree, a timeout mid-descent -- stays FAILED, with the reason saying so,
             # until PX4 reports it disarmed. Dropping to IDLE here put TAKE OFF back on the
             # page while the aircraft was still armed and still in AUTO_LAND.
-            holding = (self.manual and self.state is State.FAILED
-                       and not manual_policy.may_leave_failed(self._px4_armed()))
-            if holding and not self.terminal_reported:
-                self.failure_reason = manual_policy.still_armed_reason(self.failure_reason)
-                self.get_logger().error(f"holding FAILED: {self.failure_reason}")
+            # Decided per tick by manual_policy.held_failure_step, so the reason on the page is
+            # re-evaluated against PX4's CURRENT arming state, never frozen at the first tick.
+            action = "idle"
+            if self.manual and self.state is State.FAILED:
+                pending = None if self.pending_command is None else self.pending_command.command
+                action, drop = manual_policy.held_failure_step(self._px4_armed(), pending)
+                if drop:
+                    self.get_logger().warning(f"dropping {pending!r} queued during a failure")
+                    self.pending_command = None
+                if action != "idle":
+                    self.failure_reason = manual_policy.still_armed_reason(self.failure_base)
+                    if not self.terminal_reported:
+                        self.get_logger().error(f"holding FAILED: {self.failure_reason}")
             self._publish_status()
             if not self.terminal_reported:
                 self._write_result()
                 self.terminal_reported = True
-            if holding:
+            if action == "land":
+                self.pending_command = None
+                self.get_logger().info("land commanded from a held failure")
+                self._enter(State.LAND)
+                return
+            if action == "hold":
                 return
             # HAND FLYING IS A SESSION, NOT ONE FLIGHT.                           (SIM-45)
             #
@@ -520,8 +535,14 @@ class OffboardControl(Node):
                     f"manual: sortie ended ({self.state.value}"
                     f"{': ' + self.failure_reason if self.failure_reason else ''}) -- idle")
                 self.failure_reason = ""
+                self.failure_base = ""
                 self.errors = []
                 self.wp_index = 0
+                # Nothing queued while the sortie was ending survives into the next one.
+                if self.pending_command is not None:
+                    self.get_logger().warning(
+                        f"dropping {self.pending_command.command!r} queued as the sortie ended")
+                    self.pending_command = None
                 self._enter(State.IDLE)
                 return
             rclpy.shutdown()
@@ -709,6 +730,14 @@ class OffboardControl(Node):
                 f"{sorted(st.value for st in allowed)}")
             return
 
+        # PX4'S ARMING STATE, AND BEFORE THE INTERLOCK, for the same reason the state check is:
+        # it is free, the interlock can cost 2 s, and a take-off about to be refused should not
+        # pay for the dial. IDLE is this node's opinion; an aircraft PX4 still reports armed
+        # is not idle, whatever the state machine believes.          (SIM-58, PR 69 review)
+        if cmd == MissionCommand.COMMAND_TAKEOFF and self._px4_armed():
+            self.get_logger().error("REFUSED takeoff: PX4 reports the aircraft already ARMED")
+            return
+
         # THE INTERLOCK -- AND IT MUST NEVER BLOCK THIS THREAD WHILE THE AIRCRAFT IS FLYING.
         #
         # `_apply_command` runs on the timer callback, the same thread as `_publish_setpoint`.
@@ -767,12 +796,6 @@ class OffboardControl(Node):
         # REFUSED for "no position yet" still permanently changed the node's altitude, so a
         # later takeoff sent with altitude_m = 0 ("use the node's parameter") climbed to the
         # altitude of the command that was rejected. (review)
-        # PX4's arming state, not only ours. IDLE is this node's opinion; an aircraft PX4
-        # still has armed is not idle, whatever the state machine believes.       (SIM-58)
-        if self._px4_armed():
-            self.get_logger().error(
-                "REFUSED takeoff: PX4 reports the aircraft already ARMED")
-            return
         cur = self._position_enu()
         if cur is None:
             self.get_logger().error(
@@ -942,7 +965,7 @@ class OffboardControl(Node):
         if self.ticks_in_state % int(self.rate_hz) == 1:
             self._send_command(VehicleCommand.VEHICLE_CMD_COMPONENT_ARM_DISARM,
                                float(VehicleCommand.ARMING_ACTION_ARM))
-        if self.status and self.status.arming_state == VehicleStatus.ARMING_STATE_ARMED:
+        if self._px4_armed():
             self.get_logger().info("armed")
             home = self.home_enu or (0.0, 0.0)
             # Manual take-offs climb to an absolute height computed from where the aircraft
@@ -1005,7 +1028,7 @@ class OffboardControl(Node):
     def _do_land(self) -> None:
         if self.ticks_in_state % int(self.rate_hz) == 1:
             self._send_command(VehicleCommand.VEHICLE_CMD_NAV_LAND)
-        if self.status and self.status.arming_state == VehicleStatus.ARMING_STATE_DISARMED:
+        if self._px4_armed() is False:
             self.get_logger().info("landed and disarmed")
             self._enter(State.DONE)
 
