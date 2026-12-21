@@ -4433,6 +4433,39 @@ takeoff case has a different root (the two failures are 2 of 7, so the rate is l
 
 ---
 
+## `SIM-59` — upgrade Cosys-AirSim 5.8-v3.4.1 → 5.8-v4.0.0
+
+**Status:** 🟡 **IN PROGRESS, filed 2026-12-21.** Owner: *"let's continue"* after SIM-58, on the
+plan recorded in the PR 68 report: lockstep alone justifies it.
+
+**Why.** 4.0.0 (5 Dec 2026) fixes, upstream, four things this repo has been living with:
+PX4 lockstep cleared on connect (upstream issue 129, our SIM-09 "lockstep is dead code" trap);
+data races in the ROS 2 node; the GPU-LiDAR rendering segmentation and intensity captures nobody
+reads (SIM-57's finding -- upstream's own comment calls it "a whole wasted scene render per
+slice"); the ROS 2 node crashing on an empty image response.
+
+**Survey (no code changed yet).** The 4.0.0 tag still carries `ros2/`, so one SHA pins both halves.
+
+| patch | on 4.0.0 | plan |
+|---|---|---|
+| 0001 callback group | applies | keep; upstream's race fix is locks, ours serialises callbacks; safe together |
+| 0002 camera_info frame id | applies | keep; upstream still omits the vehicle prefix |
+| 0003 per-timer groups | applies | keep, as 0001 |
+| 0005 World Partition streaming source | applies with new paths | regenerate for `Source/AirSim/{Public,Private}` |
+| 0006 GPU-LiDAR empty readback | **does not apply** | rewrite; 4.0.0 still ignores `ReadPixels`' result |
+
+Unaffected: `inject_airsim.py`'s `/Script/AirSim.AirSimGameMode` still resolves; nothing here
+uses AirSim's ROS 2 velocity commands (whose sign convention 4.0.0 flips).
+
+**Done when:** plugin and wrapper build from the repo; the stack brings up CitySample; and the
+same three checks as PR 68/69 pass -- the gate flight, a manual sortie with a clean landing, and
+the SIM-58 forced failure. Then the candidate in `versions.lock` becomes the pin.
+
+**Then, separately:** does lockstep now engage (and what does it do to timing), and is the
+GPU-LiDAR cheap enough to turn back on now that it renders one capture instead of three?
+
+---
+
 ## `SIM-58` — a failed manual landing leaves the page saying idle while PX4 is still armed
 
 **Status:** ✅ **DONE 2026-12-21 (PR 69), verified in SITL — owner chose "hold the failure".**

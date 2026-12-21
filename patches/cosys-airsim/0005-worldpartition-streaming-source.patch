@@ -47,8 +47,8 @@ same spawn (0,0,-150):
 So 2 of 3. Retry on failure, and judge a run by resting z, not by whether the level loaded. A
 proper fix has to hold the vehicle until streaming around it completes rather than racing it.
 
---- a/Unreal/Plugins/AirSim/Source/Vehicles/Multirotor/FlyingPawn.h	2026-07-31 23:49:55.019030482 +0000
-+++ b/Unreal/Plugins/AirSim/Source/Vehicles/Multirotor/FlyingPawn.h	2026-08-06 00:20:29.926921690 +0000
+--- a/Unreal/Plugins/AirSim/Source/AirSim/Public/Vehicles/Multirotor/FlyingPawn.h	2026-07-31 23:49:55.019030482 +0000
++++ b/Unreal/Plugins/AirSim/Source/AirSim/Public/Vehicles/Multirotor/FlyingPawn.h	2026-08-06 00:20:29.926921690 +0000
 @@ -7,6 +7,7 @@
  #include "common/common_utils/Signal.hpp"
  #include "common/common_utils/UniqueValueMap.hpp"
@@ -73,8 +73,8 @@ proper fix has to hold the vehicle until streaming around it completes rather th
      MultirotorPawnEvents pawn_events_;
      int init_id_;
  };
---- a/Unreal/Plugins/AirSim/Source/Vehicles/Multirotor/FlyingPawn.cpp	2026-07-31 23:49:55.018882521 +0000
-+++ b/Unreal/Plugins/AirSim/Source/Vehicles/Multirotor/FlyingPawn.cpp	2026-08-06 00:36:10.383435437 +0000
+--- a/Unreal/Plugins/AirSim/Source/AirSim/Private/Vehicles/Multirotor/FlyingPawn.cpp	2026-07-31 23:49:55.018882521 +0000
++++ b/Unreal/Plugins/AirSim/Source/AirSim/Private/Vehicles/Multirotor/FlyingPawn.cpp	2026-08-06 00:36:10.383435437 +0000
 @@ -6,6 +6,10 @@
  
  AFlyingPawn::AFlyingPawn()

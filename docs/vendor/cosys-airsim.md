@@ -136,7 +136,7 @@ published / 311 Hz distinct.
 ## 4. `0005-worldpartition-streaming-source.patch`
 
 **What it changes.** Adds a `UWorldPartitionStreamingSourceComponent` to `AFlyingPawn`
-(`Unreal/Plugins/AirSim/Source/Vehicles/Multirotor/FlyingPawn.{h,cpp}`) and enables it in
+(`Unreal/Plugins/AirSim/Source/AirSim/{Public,Private}/Vehicles/Multirotor/FlyingPawn.{h,cpp}` since 5.8-v4.0.0, SIM-59) and enables it in
 `BeginPlay()`.
 
 **Why.** World Partition activates streaming cells around a registered **streaming source**,
