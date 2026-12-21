@@ -209,7 +209,7 @@ RUN source /opt/ros/${ROS_DISTRO}/setup.bash \
 # gate uses PX4 telemetry over uXRCE-DDS), which is why it went unnoticed for so long.
 #
 # It belongs in the image because it is version-locked to the Cosys-AirSim SHA this project pins
-# (5.8-v3.4.1 / a552dd6c, versions.lock) -- the same argument as px4_msgs above. Baking it also
+# (5.8-v4.0.0 / 70a0fd1f, versions.lock) -- the same argument as px4_msgs above. Baking it also
 # makes the "fresh machine reaches a working stack from the repo alone" goal true for sensors,
 # not just for flight.
 #

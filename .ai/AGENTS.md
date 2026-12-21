@@ -74,9 +74,10 @@ different bug at least once. Read them before debugging something that "should w
   capturing frames for measurement, probing the world), and **MAVLink is an internal
   detail** of how PX4 and the renderer agree on physics. Neither is a control path, and
   autonomy must never reach for one.
-- **Lockstep is dead code in Cosys-AirSim.** `"LockStep": true` in `settings.json` is
-  accepted and silently ineffective, so **every timing number in this project is
-  free-running**. Measure real-time factor as a health signal if you like, but **never
+- **Lockstep is off, so timing is free-running.** Up to Cosys-AirSim 5.8-v3.4.1
+  `"LockStep": true` was accepted and silently ineffective. 5.8-v4.0.0 fixed that, and with it
+  on the stack stalls at bring-up, so `settings.json` now says `false` (making it work is
+  `SIM-60`). Either way **every timing number in this project is free-running**. Measure real-time factor as a health signal if you like, but **never
   quote an RTF, a frame interval or a step count as deterministic**, and never build a test
   that assumes reproducible stepping.
 - **A stale PX4 EKF origin looks exactly like a control bug.** PX4 sets its EKF local
@@ -423,7 +424,7 @@ no green component-level check will show.
     was stale never measured the flight code, so it is excluded from the success rate —
     but voids still **block** the criterion, so a gate cannot be passed by voiding
     everything inconvenient.
-  - **Timing is free-running, so do not assert determinism.** Lockstep is dead code (see
+  - **Timing is free-running, so do not assert determinism.** Lockstep is off (see
     above). Measure and report rates and latencies as measurements; a run is not
     reproducible step-for-step and no test may assume it is.
   - **Perception — measure, don't assert.** IMU/camera **timestamp jitter and rate
@@ -497,7 +498,7 @@ writing code that depends on it; CI must assert the couplings hold:
   everywhere.)*
 - **Cosys-AirSim ↔ UE5 — pin the exact SHA, never a branch.** Upstream has no `5.5` branch
   at all and `main` has already migrated 5.5 → 5.6dev → 5.7pdev → 5.8, so a branch pin
-  evaporates under you. Current: **tag `5.8-v3.4.1`, SHA `a552dd6c`**, against **UE5.8**.
+  evaporates under you. Current: **tag `5.8-v4.0.0`, SHA `70a0fd1f`** (SIM-59; was 5.8-v3.4.1 `a552dd6c`), against **UE5.8**.
 - **Pin the engine image by digest, and by the three-component tag.**
   `ghcr.io/epicgames/unreal-engine:dev-slim-5.8.0` @
   `sha256:daac02628ea880513e18ccd1364b1cac949d40609b24c040d73872d8214a0c46` — verified

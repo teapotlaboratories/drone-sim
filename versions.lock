@@ -654,10 +654,8 @@ renderer:
         4.0.0 makes LockStep real (upstream issue 129) and the stack STALLED with it on: PX4
         logged simulator_mavlink poll timeouts forever and /fmu/out stayed silent. settings.json
         now says LockStep false, which is how every earlier flight actually ran. Making lockstep
-        work is a separate follow-up.
-      tag: 5.8-v4.0.0
-      sha: 70a0fd1fadabfa5bb51b6d815969e46d986dc2ac   # fetched 2026-12-21, released 2026-12-05
-      target_engine: UE5.8   # upstream built Linux against UE 5.8.2
+        work is SIM-60.
+      released: 2026-12-05   # upstream built Linux against UE 5.8.2
       why: >-
         Fixes PX4 lockstep being cleared when the connection opens (upstream issue 129) -- the
         "lockstep is dead code" trap this repo has documented since SIM-09; fixes data races in
@@ -669,11 +667,12 @@ renderer:
         under CoreRedirects; ROS 2 velocity commands flipped to ROS convention (unused here --
         control is PX4 only). The game mode is still /Script/AirSim.AirSimGameMode.
       patches: >-
-        0001, 0002, 0003 apply unchanged. 0005 applies once its paths follow the new layout.
-        0006 must be rewritten: 4.0.0 still ignores ReadPixels' result in the GPU-LiDAR readback.
+        0001, 0002, 0003 applied unchanged. 0005 re-pathed for the new layout. 0006 re-cut for
+        4.0.0's slice sweep: a failed readback is still handed over, emptied, so the slice's
+        angles are consumed and the sweep index never goes stale (PR 70 review).
     target_engine: UE5.8
-    status: LOCKED             # plugin COMPILES AND LINKS against UE5.8 (SIM-02). Never RUN.
-    decided: 2026-07-31
+    status: LOCKED             # 5.8-v4.0.0 built from the repo AND FLOWN on CitySample (SIM-59)
+    decided: 2026-12-21        # first pinned 2026-07-31 at 5.8-v3.4.1; the notes below are that pin's
     build_result: >-
       BUILDS against UE5.8. `./build.sh --ue-root` in drone-sim/unreal:ue5.8, exit 0,
       warnings only. Artifacts asserted rather than trusted: libAirLib.a 4.8 MB,

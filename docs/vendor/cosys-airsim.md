@@ -1,7 +1,7 @@
 # Local patches — Cosys-AirSim
 
 Upstream: https://github.com/Cosys-Lab/Cosys-AirSim
-**Pinned: tag `5.8-v3.4.1` · SHA `a552dd6c`** (a SHA, never a branch — `main` has already
+**Pinned: tag `5.8-v4.0.0` · SHA `70a0fd1f`** (since SIM-59, 2026-12-21; was `5.8-v3.4.1` · `a552dd6c`) (a SHA, never a branch — `main` has already
 migrated 5.5 → 5.6dev → 5.7pdev → 5.8, and there is no `5.5` branch upstream at all).
 
 **The vendored tree is byte-identical to upstream.** `git status --porcelain vendor/` reports
@@ -307,6 +307,24 @@ so segmentation is read with default flags. A real upstream bug, but correcting 
 segmentation pixel values — a behaviour change, not this crash.
 
 ---
+
+### 0006 on 5.8-v4.0.0 — re-cut for the slice sweep (SIM-59, 2026-12-21)
+
+4.0.0 moved this file to `Source/AirSim/Private/LidarCamera.cpp` and replaced the continuous
+sweep with fixed slices whose bookkeeping (`completed_hfov_`, `sensor_sum_rotation_angle_`)
+`UpdateAsync` advances when a capture **starts**. It also stopped rendering the segmentation and
+intensity captures when they are disabled. It still discards `ReadPixels`' result, so the crash
+this patch exists for is still there.
+
+The 3.4.1 shape of the fix — withhold `async_capture_ready_` on a failed readback — is **wrong**
+on the slice model: the slice is skipped but `h_cur_atan2_index_` is not, so the next good slice
+starts from a stale index and projects the skipped angles through its own image (PR 70 review).
+So now a failed readback empties the depth buffer and is still handed over, and the guard at the
+top of `ProcessCapturedBuffers` consumes the slice: the index moves to the slice's end and the
+partial sweep is abandoned. A revolution with a hole in it is dropped whole, the same outcome the
+existing "Pointcloud incorrect size" check reaches for any incomplete sweep. Compiled, not yet
+exercised: the GPU-LiDAR is off in `settings.json`, and a failed readback cannot be forced from
+outside.
 
 ## Deviations that are NOT source patches
 

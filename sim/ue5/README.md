@@ -1,6 +1,6 @@
 # `sim/ue5/` — the simulator's vehicle and sensor configuration
 
-**Unreal Engine 5.8 + Cosys-AirSim**, tag `5.8-v3.4.1`, SHA `a552dd6c` (`versions.lock`).
+**Unreal Engine 5.8 + Cosys-AirSim**, tag `5.8-v4.0.0`, SHA `70a0fd1f` (`versions.lock`).
 `settings.json` here is the file the simulator is started with — it decides which vehicle
 exists, which sensors it carries, and how each one is tuned.
 
@@ -37,8 +37,9 @@ only that run-time copy.
   to **1.15 of 255**; drop them and the capture renders with global illumination and
   reflections forced off. They cost ~8.6% RGB and ~10% LiDAR throughput. Root cause:
   [`../../docs/worklog/2026-08-03-c11-washout-root-cause.md`](../../docs/worklog/2026-08-03-c11-washout-root-cause.md).
-- **`"LockStep": true` is dead code in Cosys-AirSim** — confirmed 2026-08-01. It is
-  silently ineffective, so the simulator runs free-running and every timing number here is
+- **`"LockStep"` is `false`.** It was silently ineffective up to 5.8-v3.4.1 (confirmed
+  2026-08-01); 5.8-v4.0.0 made it real and the stack then stalls at bring-up (`SIM-60`). So the
+  simulator runs free-running and every timing number here is
   a free-running number. Never quote a real-time factor from this stack as deterministic.
   The GPU-LiDAR shares the GPU with the renderer, so raising its channel or measurement
   counts degrades frame rate rather than slowing the clock.

@@ -65,15 +65,15 @@ in [`.ai/AGENTS.md`](.ai/AGENTS.md).
    file; `sim_up.sh` runs the containers directly. See `docs/docker/todo.md`.
 7. **Version-lock is the architecture.** **One** PX4 tree — v1.16.0, the same tree the real
    Pixhawk 6C is flashed from — `px4_msgs` branch-matched to it (`release/1.16`), ROS 2
-   Jazzy everywhere, Cosys-AirSim pinned by **SHA** (`5.8-v3.4.1`) against UE5.8 and the
+   Jazzy everywhere, Cosys-AirSim pinned by **SHA** (`5.8-v4.0.0`) against UE5.8 and the
    engine image by digest — lock in `versions.lock` before writing code. Reuse pinned
    upstreams; don't reinvent them.
 8. **Plan first, keep the plan honest.** Non-trivial work starts as a TODO in the backlog
    `docs/todo.md` (`SIM-NN` IDs) *before* building — and is marked done when it lands. A
    stale plan is a broken rule, not an untidy one. Keep a worklog as you go for non-trivial
    work, and **never edit, rename or move a worklog that is already written.**
-9. **Know the traps before debugging.** Control is **ROS 2 only**; **lockstep is dead code**
-   so nothing is deterministic; a **stale PX4 EKF origin** looks exactly like a control bug
+9. **Know the traps before debugging.** Control is **ROS 2 only**; **lockstep is off** (it stalls
+   bring-up on Cosys-AirSim 4.0.0, `SIM-60`) so nothing is deterministic; a **stale PX4 EKF origin** looks exactly like a control bug
    (and VOIDs the run); frames are **NWU, not ENU**; a stale plugin copy under `Plugins/`
    silently wins, so verify the artifact that *ran*.
 10. **Install into the container, never the host; keep tooling and big data out of `~`.**

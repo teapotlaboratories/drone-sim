@@ -218,5 +218,10 @@ def test_a_world_outside_the_repo_is_allowed():
 
 
 def test_assets_is_gitignored_so_injecting_there_cannot_dirty_the_tree():
-    assert "/assets/" in (REPO / ".gitignore").read_text()
+    """Asks git, not the text of .gitignore: '/assets/' is a substring of the unrelated
+    '!docs/worklog/assets/**' line, so a substring check passed with the real rule gone.
+    (PR 70 review)"""
+    import subprocess
+    r = subprocess.run(["git", "-C", str(REPO), "check-ignore", "-q", "assets/AnyWorld/AnyWorld.uproject"])
+    assert r.returncode == 0, "assets/ is not gitignored, so injecting there would dirty the tree"
 

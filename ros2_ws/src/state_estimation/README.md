@@ -33,7 +33,7 @@ which is why it belongs in a package rather than in a simulator settings file.
   ground.
 
 **The reference to score against is the simulator's ground truth**, not a lockstep control run
-— `"LockStep": true` is dead code in Cosys-AirSim, so there is no deterministic stepping to
+— lockstep is off (it stalls bring-up on Cosys-AirSim 4.0.0, `SIM-60`), so there is no deterministic stepping to
 compare against. `simGetGroundTruthKinematics` over RPC gives the true pose (it is what
 `sim_up.sh` polls to detect a settled vehicle). An acceptance bar in the spirit of the
 original plan — **VIO-only hover drift < 1 m over 60 s** — is measurable that way.

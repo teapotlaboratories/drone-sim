@@ -451,8 +451,9 @@ hardware — imagery at **20 Hz**, LiDAR at **10 Hz** — and measured throughpu
 
 ### Known limits — measured, not guessed
 
-- **Lockstep is dead code** in Cosys-AirSim: `initialize()` sets the flag and
-  `openAllConnections()` clears it twice, so `"LockStep": true` is silently ineffective.
+- **Lockstep is off.** Up to Cosys-AirSim 5.8-v3.4.1 `"LockStep": true` was silently
+  ineffective (`openAllConnections()` cleared it); 5.8-v4.0.0 fixed that, and with it on the
+  stack stalls at bring-up, so `settings.json` says `false` until `SIM-60` makes it work.
   **Every timing number here is free-running** — never quote an RTF from this stack as
   deterministic.
 - **A seed controls the spawn pose and nothing else.** The retired Gazebo harness varied wind

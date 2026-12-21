@@ -39,7 +39,8 @@
       "UseSerial": false,
       "UseTcp": true,
       "TcpPort": 4560,
-      "LockStep": true,
+      "_comment_lockstep": "false since Cosys-AirSim 5.8-v4.0.0 (SIM-59): the flag is real now and the stack stalls at bring-up with it on; see sim/ue5/settings.json and SIM-60.",
+      "LockStep": false,
       "ControlPortLocal": 14540,
       "ControlPortRemote": 14580,
       "_comment_gpulidar_AND_WHY_THIS_COMMENT_IS_OUT_HERE": [

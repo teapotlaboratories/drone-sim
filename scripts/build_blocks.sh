@@ -8,7 +8,8 @@
 # ---------------
 # Quickstart 0.2 builds the plugin with upstream's own `build.sh`, from PRISTINE vendor source.
 # Nothing then applies `patches/cosys-airsim/*.patch` to it. `convert_world.sh` does that job for
-# a USER's world and deliberately refuses to touch anything inside this repo:
+# a USER's world and deliberately refuses to touch anything inside this repo except the
+# gitignored assets/ (SIM-59), so vendor/'s Blocks is refused:
 #
 #   [inject] FATAL: refusing to inject into a path inside this repo: .../Environments/Blocks
 #
