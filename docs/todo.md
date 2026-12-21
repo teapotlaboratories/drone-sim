@@ -4433,6 +4433,26 @@ takeoff case has a different root (the two failures are 2 of 7, so the rate is l
 
 ---
 
+## `SIM-58` — a failed manual landing leaves the page saying idle while PX4 is still armed
+
+**Status:** 🔵 **OPEN, filed 2026-12-20.** Found by the PR 68 manual sortie (SITL).
+
+The sortie nudged the aircraft about 11 m forward from the CitySample spawn and pressed LAND
+under a held stick. LAND was taken (the PR 68 fix held, ten later stick moves refused), but the
+landing point was inside a tree canopy. The chase video shows the aircraft caught in the branches;
+PX4 meanwhile had it **26 m below the EKF origin and still sinking at 1.8 m/s**, armed, in
+`AUTO_LAND` (`nav_state` 18) -- the actor/integrator split from `SIM-27`, met through `SIM-44`'s tree.
+
+**The defect is ours, not the tree's.** After 60 s `offboard_control` timed out in `land`, went
+`failed -> idle`, and the page showed `idle` with TAKE OFF enabled while the aircraft was still
+armed and still in PX4's landing mode. A manual sortie must not report idle until PX4 reports
+the vehicle disarmed and landed. Until then the right state is the failure, held and visible.
+
+To decide: what a timeout in LAND should do (hold `failed` until disarmed, or command a
+disarm), and whether TAKE OFF should be gated on PX4's arming state as well as ours.
+
+---
+
 ## `SIM-57` — The scene is rendered six times a frame
 
 **Status:** 🔵 **OPEN, filed 2026-09-03; the GPU-LiDAR half LANDED 2026-12-20.** The LiDAR is
