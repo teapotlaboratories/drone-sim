@@ -68,11 +68,20 @@ and then never passed to ReadPixels -- so segmentation is read with default flag
 That is a real upstream bug, but fixing it changes segmentation pixel values, which
 is a behaviour change and not this crash. Recorded in docs/vendor/cosys-airsim.md.
 
---- a/Unreal/Plugins/AirSim/Source/LidarCamera.cpp
-+++ b/Unreal/Plugins/AirSim/Source/LidarCamera.cpp
-@@ -444,20 +444,36 @@
- 		capture_2D_segmentation_->CaptureScene();
- 		capture_2D_intensity_->CaptureScene();
+PORTED TO 5.8-v4.0.0 (SIM-59, 2026-12-21). 4.0.0 moved this file to
+Source/AirSim/Private/ and reworked the sweep into fixed slices, and it now renders the
+segmentation and intensity captures only when they are enabled -- but ServiceAsyncCapture
+still discards ReadPixels' result and still sets async_capture_ready_ unconditionally, and
+ProcessCapturedBuffers (now through SampleDepthCm) still indexes the buffers by resolution_
+alone. Both hunks carry over unchanged in intent; only the anchors moved.
+
+diff --git a/Unreal/Plugins/AirSim/Source/AirSim/Private/LidarCamera.cpp b/Unreal/Plugins/AirSim/Source/AirSim/Private/LidarCamera.cpp
+index 762078a..b21159e 100755
+--- a/Unreal/Plugins/AirSim/Source/AirSim/Private/LidarCamera.cpp
++++ b/Unreal/Plugins/AirSim/Source/AirSim/Private/LidarCamera.cpp
+@@ -535,20 +535,36 @@ void ALidarCamera::ServiceAsyncCapture()
+ 			capture_2D_intensity_->CaptureScene();
+ 		}
  
 +		// ReadPixels returns false and leaves the destination EMPTY when the readback does not
 +		// complete. Upstream ignores that and advertises readiness anyway, so the physics thread
@@ -113,13 +122,13 @@ is a behaviour change and not this crash. Recorded in docs/vendor/cosys-airsim.m
  	}
  
  	async_capture_in_flight_ = false;
-@@ -468,6 +484,16 @@
+@@ -559,6 +575,16 @@ bool ALidarCamera::ProcessCapturedBuffers(float sensor_rotation_angle, float fov
  {
  	bool refresh_pointcloud = false;
  
-+	// Defence in depth for the same crash: the h_pixel/v_pixel guard below is checked against
-+	// resolution_, a SETTING, which says nothing about how many pixels the buffer really holds.
-+	// Nothing else in this file ever checks Num(), so one bad readback is an out-of-bounds read.
++	// Defence in depth for the same crash: the pixel indices below are bounded by resolution_, a
++	// SETTING, which says nothing about how many pixels the buffer really holds. Nothing else in
++	// this file checks Num(), so one bad readback is an out-of-bounds read.
 +	const int32 required_pixels = resolution_ * resolution_;
 +	if (async_buffer_2D_depth_.Num() < required_pixels
 +		|| (generate_intensity_ && async_buffer_2D_intensity_.Num() < required_pixels)

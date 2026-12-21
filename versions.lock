@@ -638,6 +638,26 @@ renderer:
     repo: https://github.com/Cosys-Lab/Cosys-AirSim
     tag: 5.8-v3.4.1
     sha: a552dd6cd517b8d5d26629ad88004356c3007326
+    # CANDIDATE, NOT YET LOCKED -- SIM-59 (2026-12-21). Pinned here BEFORE any code, per the
+    # version-lock rule. Becomes `tag`/`sha` above only once the plugin builds, the wrapper
+    # builds, and the stack flies the same three checks that verified PR 68 and PR 69.
+    upgrade_candidate:
+      tag: 5.8-v4.0.0
+      sha: 70a0fd1fadabfa5bb51b6d815969e46d986dc2ac   # fetched 2026-12-21, released 2026-12-05
+      target_engine: UE5.8   # upstream built Linux against UE 5.8.2
+      why: >-
+        Fixes PX4 lockstep being cleared when the connection opens (upstream issue 129) -- the
+        "lockstep is dead code" trap this repo has documented since SIM-09; fixes data races in
+        the ROS 2 node; stops the GPU-LiDAR rendering segmentation and intensity captures nobody
+        reads (the SIM-57 finding, fixed upstream); fixes the ROS 2 node crashing on an empty
+        image response; magnetometer on WMM-2025 to match PX4's EKF.
+      breaking: >-
+        Plugin source reorganised into Source/AirSim/{Public,Private}; plugin assets renamed
+        under CoreRedirects; ROS 2 velocity commands flipped to ROS convention (unused here --
+        control is PX4 only). The game mode is still /Script/AirSim.AirSimGameMode.
+      patches: >-
+        0001, 0002, 0003 apply unchanged. 0005 applies once its paths follow the new layout.
+        0006 must be rewritten: 4.0.0 still ignores ReadPixels' result in the GPU-LiDAR readback.
     target_engine: UE5.8
     status: LOCKED             # plugin COMPILES AND LINKS against UE5.8 (SIM-02). Never RUN.
     decided: 2026-07-31
