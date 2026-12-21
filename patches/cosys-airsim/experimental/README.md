@@ -109,3 +109,11 @@ storage does not cause the predicate bug but it sets its blast radius — copy t
 NVMe and re-run the instrumented build before writing any new predicate.
 
 See `docs/worklog/2026-08-16-sim32-gating-physics-on-streaming.md`.
+
+## Status on Cosys-AirSim 5.8-v4.0.0 (SIM-59, checked 2026-12-21)
+
+**None of these apply to 5.8-v4.0.0.** They were cut against 5.8-v3.4.1, whose plugin source sat
+directly under `Source/`; 4.0.0 moved it to `Source/AirSim/{Public,Private}` and reworked several
+of the files they touch (`LidarCamera.cpp` among them). They are parked and never applied by the
+build, so nothing breaks today, but reviving any one means re-cutting it against the 4.0.0 file,
+not re-pathing it: 0006's port showed that a moved file can also mean a changed state machine.
