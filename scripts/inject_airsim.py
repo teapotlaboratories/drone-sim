@@ -52,6 +52,23 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parent.parent
 BUILT_PLUGIN = REPO / "vendor/Cosys-AirSim/Unreal/Environments/Blocks/Plugins/AirSim"
 
+# WORLDS MAY LIVE IN assets/, AND NOWHERE ELSE IN THE REPO.                          (SIM-59)
+#
+# The guard below exists to keep vendor/ byte-identical to upstream. As first written it refused
+# every path inside the repo -- which also refused assets/CitySample, the documented home for a
+# world kept on the internal NVMe (gitignored, and named by the quickstart and every CitySample
+# scenario). CitySample had only ever been converted elsewhere and copied in, so the gap stayed
+# invisible until the Cosys-AirSim 4.0.0 upgrade had to re-convert it in place.
+ASSETS = REPO / "assets"
+
+
+def injectable_root(root: Path) -> bool:
+    """True for a project outside the repo, or one under the repo's gitignored assets/."""
+    root = root.resolve()
+    if root != REPO and REPO not in root.parents:
+        return True
+    return ASSETS in root.parents
+
 REQUIRED_PLUGINS = ["AirSim", "ChaosVehiclesPlugin"]
 GAME_MODE = "/Script/AirSim.AirSimGameMode"
 MAPS_SECTION = "[/Script/EngineSettings.GameMapsSettings]"
@@ -170,10 +187,11 @@ def main() -> int:
     if not proj.is_file() or proj.suffix != ".uproject":
         die(f"not a .uproject: {proj}")
     root = proj.parent
-    if REPO in root.parents or root == REPO:
+    if not injectable_root(root):
         die(f"refusing to inject into a path inside this repo: {root}\n"
             f"       This is for the USER's project. Injecting into vendor/ would dirty the "
-            f"vendored tree, which must stay byte-identical to upstream.")
+            f"vendored tree, which must stay byte-identical to upstream. Worlds kept inside the "
+            f"repo belong under assets/ (gitignored), which is allowed.")
 
     if not (a.plugin / "AirSim.uplugin").is_file():
         die(f"no AirSim.uplugin under {a.plugin}")

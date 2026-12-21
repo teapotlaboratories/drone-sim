@@ -114,8 +114,19 @@ footer{margin-top:70px;border-top:3px solid var(--ink);padding-top:16px;font-fam
 <h2>Worklogs</h2>
 
 <div class="grid g2">
+  <a class="card" href="2026-12-21-sim59-cosys-airsim-4-0-0.html">
+    <span class="k">2026-12-21 · SIM-59 · newest</span>
+    <h3>Cosys-AirSim 4.0.0</h3>
+    <p>The vendored plugin moved from 5.8-v3.4.1 to 5.8-v4.0.0, planned and patched before any build. All five patches carried: three unchanged, one re-pathed for the new <code>Public/Private</code> layout, one rewritten because 4.0.0 still ignores <code>ReadPixels</code>. The build found three gaps: <code>setup.sh</code> and the Blocks copy were missing from the quickstart, and the inject guard refused <code>assets/</code>. Then lockstep, the reason for upgrading, finally engaged &mdash; and stalled the stack, so it is off and open as SIM-60. The first gate attempt was hit by a car; the re-flight passed <strong>2/2</strong>, with the sortie <strong>4/4</strong> and the SIM-58 check <strong>8/8</strong>.</p>
+    <div class="tags">
+      <span class="pill p-ok">5/5 patches carried</span>
+      <span class="pill p-warn">lockstep stalls</span>
+      <span class="pill p-stop">hit by a car</span>
+      <span class="pill p-chrome">3 doc gaps</span>
+    </div>
+  </a>
   <a class="card" href="2026-12-20-sim50-to-57-the-ground-station-in-use.html">
-    <span class="k">2026-12-20 · SIM-50 to SIM-57 · newest</span>
+    <span class="k">2026-12-20 · SIM-50 to SIM-57</span>
     <h3>The Ground Station in Use</h3>
     <p>Every ticket here came from the owner flying the SIM-45/46 page, and the log was written after the fact. A 50 m fence was hiding a real runaway: browser key auto-repeat sent <strong>10 commands a second</strong>, moving the target at 20 m/s against a 12 m/s limit. Take-off from a roof commanded an 8.6 m descent into it, because the altitude was absolute. The chase camera reached <strong>30 Hz at 5 Mbit/s</strong> once a crop-not-scale bug was found, after the H.264 path turned out to produce zero bytes. Then <em>why is it 9 FPS?</em> The first answer, the game thread, was wrong; Unreal&rsquo;s own counters showed the scene drawn <strong>six times a frame</strong>, three of them by the GPU-LiDAR. Turning it off took CitySample from 84 to 54 ms per frame.</p>
     <div class="tags">

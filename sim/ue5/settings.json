@@ -44,7 +44,17 @@
       "UseSerial": false,
       "UseTcp": true,
       "TcpPort": 4560,
-      "LockStep": true,
+      "_comment_lockstep_sim59": [
+        "OFF SINCE COSYS-AIRSIM 5.8-v4.0.0 (SIM-59, 2026-12-21). 4.0.0 fixed upstream issue 129, so",
+        "this flag finally does what it says: AirSim logged 'Enabling lockstep mode' for the first",
+        "time in this project. And the stack then STALLED at bring-up: PX4 connected on 4560, set",
+        "its lockstep start time, and logged 'simulator_mavlink poll timeout' on every cycle",
+        "(177 in two minutes) -- no sensor data ever arrived, so /fmu/out stayed silent and no EKF",
+        "origin appeared. Every flight this project has ever made ran WITHOUT lockstep, because",
+        "the old upstream cleared it. false reproduces exactly that. Making lockstep actually work",
+        "is SIM-59's separate follow-up, not part of the version upgrade."
+      ],
+      "LockStep": false,
 
       "ControlPortLocal": 14540,
       "ControlPortRemote": 14580,
