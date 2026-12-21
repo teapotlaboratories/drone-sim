@@ -301,3 +301,25 @@ def takeoff_target(current_z, altitude_m, limits=None):
                       f"is {ceiling:.1f} m -- raise the ceiling first")
     return ceiling, f"take-off {want:.1f} m -> ceiling {ceiling:.1f} m"
 
+
+# --- when a failed manual sortie may hand the page back -----------------------------------
+#
+# A failed sortie used to drop straight to IDLE on the next tick, whatever PX4 was doing.
+# Measured (PR 68 sortie): a landing into a tree canopy timed out, the page said `idle` with
+# TAKE OFF enabled, and PX4 was still ARMED in AUTO_LAND with the aircraft sinking. The page
+# reported a state the aircraft was not in.                                          (SIM-58)
+#
+# So FAILED is held until PX4 itself reports the aircraft disarmed. Nothing is sent to make
+# that happen: a stuck landing is reported, never "fixed" by a disarm the operator did not
+# ask for -- on the real Pixhawk an automatic disarm in the air drops the aircraft.
+def may_leave_failed(px4_armed):
+    """True when a failed manual sortie may return to IDLE. `px4_armed` is True, False, or
+    None when PX4 has not reported an arming state at all -- unknown is not disarmed."""
+    return px4_armed is False
+
+
+def still_armed_reason(reason):
+    """The failure text while FAILED is held, so the page says why TAKE OFF is unavailable."""
+    tail = "PX4 still reports the aircraft ARMED; take-off returns once it disarms"
+    return f"{reason} -- {tail}" if reason else tail
+

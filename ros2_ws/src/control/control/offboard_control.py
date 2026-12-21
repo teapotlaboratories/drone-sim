@@ -313,6 +313,7 @@ class OffboardControl(Node):
         # respond, and a queue would replay a stale intent into a state the operator can no
         # longer see. The newest instruction wins and the rest are dropped, loudly.
         self.pending_command: MissionCommand | None = None
+        self.terminal_reported = False   # see _enter (SIM-58)
         self.manual_ready = False
         # The commanded ENU yaw. 0.0 is what every setpoint has carried since this node was
         # written (`_publish_setpoint`'s default), so a mission run is bit-for-bit unchanged;
@@ -359,6 +360,12 @@ class OffboardControl(Node):
 
     def _on_status(self, msg: VehicleStatus) -> None:
         self.status = msg
+
+    def _px4_armed(self):
+        """PX4's own view: True armed, False disarmed, None if it has said nothing yet."""
+        if self.status is None:
+            return None
+        return self.status.arming_state == VehicleStatus.ARMING_STATE_ARMED
 
     def _on_command(self, msg: MissionCommand) -> None:
         """A hand-flying command arrives.                                        (SIM-45)
@@ -459,6 +466,9 @@ class OffboardControl(Node):
         self.state = state
         self.ticks_in_state = 0
         self.hold_ticks = 0
+        # The terminal MissionResult is written once per terminal state, not once per tick:
+        # a FAILED that is HELD (SIM-58) would otherwise rewrite it at 20 Hz.
+        self.terminal_reported = False
 
     def _fail(self, reason: str) -> None:
         self.failure_reason = reason
@@ -479,8 +489,22 @@ class OffboardControl(Node):
             #
             # That defeats the stated purpose of the message: a bag explaining a failed
             # seed by itself. Runs are not reproducible, so the bag is the only evidence.
+            # HOLD A FAILURE UNTIL PX4 DISARMS.                                    (SIM-58)
+            # A manual sortie that failed while PX4 still has the aircraft armed -- a landing
+            # into a tree, a timeout mid-descent -- stays FAILED, with the reason saying so,
+            # until PX4 reports it disarmed. Dropping to IDLE here put TAKE OFF back on the
+            # page while the aircraft was still armed and still in AUTO_LAND.
+            holding = (self.manual and self.state is State.FAILED
+                       and not manual_policy.may_leave_failed(self._px4_armed()))
+            if holding and not self.terminal_reported:
+                self.failure_reason = manual_policy.still_armed_reason(self.failure_reason)
+                self.get_logger().error(f"holding FAILED: {self.failure_reason}")
             self._publish_status()
-            self._write_result()
+            if not self.terminal_reported:
+                self._write_result()
+                self.terminal_reported = True
+            if holding:
+                return
             # HAND FLYING IS A SESSION, NOT ONE FLIGHT.                           (SIM-45)
             #
             # A mission run is over at DONE or FAILED and the node exits, which is what the
@@ -743,6 +767,12 @@ class OffboardControl(Node):
         # REFUSED for "no position yet" still permanently changed the node's altitude, so a
         # later takeoff sent with altitude_m = 0 ("use the node's parameter") climbed to the
         # altitude of the command that was rejected. (review)
+        # PX4's arming state, not only ours. IDLE is this node's opinion; an aircraft PX4
+        # still has armed is not idle, whatever the state machine believes.       (SIM-58)
+        if self._px4_armed():
+            self.get_logger().error(
+                "REFUSED takeoff: PX4 reports the aircraft already ARMED")
+            return
         cur = self._position_enu()
         if cur is None:
             self.get_logger().error(

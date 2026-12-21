@@ -322,6 +322,10 @@ const NAV = {
 };
 subscribe('/fmu/out/vehicle_status_v1', 'px4_msgs/msg/VehicleStatus', (m) => {
   put('t-armed', m.arming_state === 2 ? 'ARMED' : 'disarmed');
+  // TAKE OFF also waits on PX4's own arming state. The controller now holds FAILED until
+  // PX4 disarms, and this is the page's half of the same rule.               (SIM-58)
+  px4Armed = m.arming_state === 2;
+  refreshButtons();
   put('t-nav', `${NAV[m.nav_state] ?? 'state ' + m.nav_state} (${m.nav_state})`);
 });
 
@@ -354,6 +358,7 @@ const STATE_NAMES = {
 };
 
 let flightState = null;
+let px4Armed = null;   // PX4's arming state from vehicle_status_v1; null until it reports
 
 const commandTopic = new ROSLIB.Topic({
   ros, name: '/mission/command', messageType: 'drone_interfaces/msg/MissionCommand',
@@ -383,6 +388,7 @@ function refreshButtons() {
   for (const cmd of ['takeoff', 'land', 'hold']) {
     el('btn-' + cmd).disabled = !connected || !ALLOWED[cmd].has(flightState);
   }
+  if (px4Armed !== false) el('btn-takeoff').disabled = true;
   // The whole movement block greys out unless the aircraft is holding station. MOVE is
   // accepted from HOVER only -- this just makes that visible rather than letting an operator
   // press into a refusal.
