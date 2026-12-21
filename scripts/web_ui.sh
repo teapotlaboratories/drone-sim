@@ -49,6 +49,11 @@ STATS_LOG=/tmp/webui-stats.log  # in sim-ros2
 # same distance in every frame or two frames cannot be compared.            (SIM-48)
 DEPTH_NEAR_M=${DEPTH_NEAR_M:-0.5}
 DEPTH_FAR_M=${DEPTH_FAR_M:-40.0}
+# The camera rates and the caps the rates page compares them to, set ONCE and passed to both
+# the publishers and sim_stats. They used to be two hand-kept copies, so overriding one made
+# a healthy capped stream read as "slow".                                      (PR 68 review)
+CHASE_FPS=${CHASE_FPS:-30.0}
+DEPTH_MAX_HZ=${DEPTH_MAX_HZ:-30.0}
 CTRL_LOG=/tmp/webui-offboard.log # in sim-ros2
 
 log()  { printf '\033[36m[webui]\033[0m %s\n' "$*"; }
@@ -170,7 +175,7 @@ cmd_start() {
   else
     docker exec -d "$ROS" bash -lc "
       ros2 launch chase_camera chase_camera.launch.py \
-        chase_display:=$CHASE_DISPLAY > $CHASE_LOG 2>&1"
+        chase_display:=$CHASE_DISPLAY chase_fps:=$CHASE_FPS > $CHASE_LOG 2>&1"
   fi
 
   # THE DEPTH VIEW, also on the simulator side.                                  (SIM-48)
@@ -182,7 +187,7 @@ cmd_start() {
   else
     docker exec -d "$ROS" bash -lc "
       ros2 launch depth_view depth_view.launch.py \
-        near_m:=$DEPTH_NEAR_M far_m:=$DEPTH_FAR_M > $DEPTH_LOG 2>&1"
+        near_m:=$DEPTH_NEAR_M far_m:=$DEPTH_FAR_M max_hz:=$DEPTH_MAX_HZ > $DEPTH_LOG 2>&1"
   fi
 
   # RATES, so "is it laggy" is answerable by looking rather than by four measurements.
@@ -191,7 +196,8 @@ cmd_start() {
     warn "sim_stats is already running -- leaving it alone"
   else
     docker exec -d "$ROS" bash -lc "
-      ros2 launch sim_stats sim_stats.launch.py > $STATS_LOG 2>&1"
+      ros2 launch sim_stats sim_stats.launch.py \
+        chase_cap_hz:=$CHASE_FPS depth_cap_hz:=$DEPTH_MAX_HZ > $STATS_LOG 2>&1"
   fi
 
   # --- the controller, in manual mode ------------------------------------------------

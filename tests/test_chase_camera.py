@@ -191,3 +191,11 @@ def test_requested_rate_and_quality_reach_ffmpeg():
     cmd = mjpeg.ffmpeg_cmd(":77", 30.0, 12, 0, 0)
     assert cmd[cmd.index("-framerate") + 1] == "30.0"
     assert cmd[cmd.index("-q:v") + 1] == "12"
+
+
+def test_scaling_keeps_the_screen_aspect_ratio():
+    """A bare scale=WxH squashed any non-16:9 display. (PR 68 review)"""
+    vf = mjpeg.ffmpeg_cmd(":77", 30.0, 12, 1280, 720)
+    vf = vf[vf.index("-vf") + 1]
+    assert "force_original_aspect_ratio=decrease" in vf
+

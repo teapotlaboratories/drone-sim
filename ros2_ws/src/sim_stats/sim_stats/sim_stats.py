@@ -119,9 +119,9 @@ class SimStats(Node):
         m = SimRates()
         m.header.stamp = self.get_clock().now().to_msg()
         m.header.frame_id = "map"
-        m.chase_hz = float(hz(list(self.stamps["chase"]), WINDOW_S))
-        m.onboard_hz = float(hz(list(self.stamps["onboard"]), WINDOW_S))
-        m.depth_hz = float(hz(list(self.stamps["depth"]), WINDOW_S))
+        m.chase_hz = float(hz(self.stamps["chase"], now))
+        m.onboard_hz = float(hz(self.stamps["onboard"], now))
+        m.depth_hz = float(hz(self.stamps["depth"], now))
         m.chase_cap_hz = float(self.get_parameter("chase_cap_hz").value)
         m.depth_cap_hz = float(self.get_parameter("depth_cap_hz").value)
 

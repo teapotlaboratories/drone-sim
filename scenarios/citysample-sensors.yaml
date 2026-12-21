@@ -24,6 +24,12 @@ world: ${DRONE_SIM_WORLDS}/CitySample/CitySample.uproject
 # the rates Blocks posts, under real scene load), and ~30 s of extra settle per bring-up. The bag
 # is the deliverable, so that is a price worth paying — but it is per seed, so think before
 # putting this scenario in a 40-seed gate.
+# REQUIRES --settings WITH THE GPU-LIDAR ENABLED.                              (SIM-57, PR 68)
+# The committed sim/ue5/settings.json has `gpulidar` "Enabled": false, because it re-renders
+# the scene three times a frame. This scenario surveys the LiDAR, so it keeps `lidar` below and
+# must be run with a copy of settings.json that flips it back on, e.g.
+#   python3 scripts/run_scenario.py <this file> --settings path/to/settings-with-lidar.json
+# Without that, the preflight topic wait fails before the aircraft moves -- loudly, as designed.
 sensors:
   - depth
   - lidar

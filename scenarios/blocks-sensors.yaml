@@ -10,6 +10,12 @@ description: >-
 
 world: vendor/Cosys-AirSim/Unreal/Environments/Blocks/Blocks.uproject
 
+# REQUIRES --settings WITH THE GPU-LIDAR ENABLED.                              (SIM-57, PR 68)
+# The committed sim/ue5/settings.json has `gpulidar` "Enabled": false, because it re-renders
+# the scene three times a frame. This scenario surveys the LiDAR, so it keeps `lidar` below and
+# must be run with a copy of settings.json that flips it back on, e.g.
+#   python3 scripts/run_scenario.py <this file> --settings path/to/settings-with-lidar.json
+# Without that, the preflight topic wait fails before the aircraft moves -- loudly, as designed.
 sensors:
   - depth
   - lidar
