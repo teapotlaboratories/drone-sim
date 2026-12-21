@@ -4435,7 +4435,12 @@ takeoff case has a different root (the two failures are 2 of 7, so the rate is l
 
 ## `SIM-58` — a failed manual landing leaves the page saying idle while PX4 is still armed
 
-**Status:** 🟡 **IN REVIEW (PR 69), SITL check pending — owner chose "hold the failure".** A failed manual
+**Status:** ✅ **DONE 2026-12-21 (PR 69), verified in SITL — owner chose "hold the failure".**
+Verified by forcing LAND to fail mid-descent from 30 m (the controller's abort file, written
+4 s into the descent) rather than relying on a tree: 8/8 checks -- FAILED held while PX4 was
+armed, the reason said so, a take-off sent during the hold was refused and not replayed, idle
+only after PX4 disarmed, LAND accepted from the hold. The page, polled in Chrome, showed
+`failed` with TAKE OFF disabled in all 47 samples of the hold. A failed manual
 sortie stays `failed` until PX4 reports the aircraft disarmed; nothing is sent to force it.
 TAKE OFF is refused while PX4 reports armed, in the node and on the page. The rule is
 `manual_policy.held_failure_step`: hold while PX4 reports armed, LAND allowed from the hold,
