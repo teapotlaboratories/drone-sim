@@ -119,3 +119,32 @@ separate decision, since it changes what the sensor delivers.
   EKF origin" 2 s after the previous teardown, having logged "renderer link up after 0s". The
   renderer was up with the vehicle on the ground, so its frame timing stands. The PX4 log was not
   kept, so the bring-up failure itself is open.
+
+## The first flight with lockstep on — CitySample gate, seed 1, 13:54 UTC
+
+Owner-approved, SITL. `--settings` was `sim/ue5/settings.json` with only `LockStep` set to true
+(kept as `out/sim60/gate-lockstep/settings-lockstep-on.json`), and the chase camera recorded.
+
+**Gate 2/2, outcome success**, 189.9 s wall (SIM-59 flew the same seed without lockstep in 186.5
+s). The chase video (`out/sim60/gate-lockstep/chase.mp4`, 84 s: the recorder keeps frames, not
+wall time) shows spawn on the street, the climb, the cruise between buildings, and the landing
+back on the street.
+
+| time (UTC) | event |
+|---|---|
+| 13:55:19.518 | lockstep enabled, 45 ms after PX4 connected |
+| 13:55:23.791, 13:55:32.337 | two resets, each re-enabled within 30 ms; PX4 logged 3 `poll timeout`s around them |
+| 13:56:07 | armed — **no lockstep event from here to the end** |
+| 13:56:09 | take-off detected |
+| 13:56:51 | landing |
+
+So lockstep held through the whole flight. The resets were bring-up hitches, 35 s before arming.
+
+- `max_pose_split_m` **0.803 m** against 0.38 m in SIM-59's run. The SIM-27 probe notes it is
+  above the 0.5 m that healthy landings stay under, without meeting its fault condition. One run
+  of each cannot say whether lockstep causes it. Watch it in the repeat.
+- `lidar_readback_drops` 0 (the LiDAR is off).
+
+**Still open for SIM-60:** repeatable timing, the point of lockstep, which needs a second flight
+of the same seed to compare; the shared pause switch; and whether to make `LockStep: true` the
+default.

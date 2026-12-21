@@ -4465,7 +4465,12 @@ Done when a gate flight passes with lockstep on, and timing is shown to be repea
 **Progress 2026-12-21 (no flights yet).** Lockstep bring-up **works on Blocks** (0 PX4 poll
 timeouts) and **on CitySample** (4 lockstep resets in the first 19 s, then steady). The SIM-59
 stall did not reproduce. Best guess: a cold-cache first run, or `simPause` sharing lockstep's
-pause flag. Next: a gate flight with lockstep on, which needs the owner's go-ahead.
+pause flag.
+
+**Flown 2026-12-21 (owner-approved, SITL):** CitySample gate seed 1 with lockstep on, **2/2**,
+189.9 s. Lockstep held from arming to landing; its two resets were during bring-up. Pose split
+0.80 m (0.38 m without lockstep), one run each. Left: a repeat flight to show repeatable timing,
+then decide the default.
 
 ---
 

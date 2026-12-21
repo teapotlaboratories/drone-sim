@@ -163,15 +163,15 @@ footer{margin-top:70px;border-top:3px solid var(--ink);padding-top:16px;font-fam
 <body>
 <div class="topbar">
   <span class="brand">Worklog &middot; 2026-12-21 &middot; SIM-60 &middot; SIM-61</span>
-  <nav><a href="#source">Source</a><a href="#lockstep">Lockstep</a><a href="#lidar">LiDAR</a><a href="#slips">Slips</a><a href="index.html">Index</a></nav>
+  <nav><a href="#source">Source</a><a href="#lockstep">Lockstep</a><a href="#flight">Flight</a><a href="#lidar">LiDAR</a><a href="#slips">Slips</a><a href="index.html">Index</a></nav>
   <button class="tgl" id="themeBtn" aria-label="Switch colour theme"><span class="dot"></span><span id="themeLbl">Dark</span></button>
 </div>
 <div class="wrap">
 <header class="mast">
-  <span class="eyebrow">Worklog &middot; 2026-12-21 &middot; SIM-60, SIM-61 &middot; three carbonite turns, no flights</span>
+  <span class="eyebrow">Worklog &middot; 2026-12-21 &middot; SIM-60, SIM-61 &middot; four carbonite turns, one flight</span>
   <h1>Lockstep, and<br>the LiDAR&rsquo;s cost</h1>
-  <p class="sub">Two follow-ups from the Cosys-AirSim 4.0.0 upgrade. Lockstep comes up on Blocks and on CitySample; the stall that SIM-59 hit did not reproduce. The GPU-LiDAR still costs about 35&nbsp;ms a frame, so it stays off.</p>
-  <div class="mastmeta"><span>Lockstep bring-up <b>2 of 2 worlds</b></span><span>LiDAR <b>97 vs 62 ms</b></span><span>Flights <b>none yet</b></span></div>
+  <p class="sub">Two follow-ups from the Cosys-AirSim 4.0.0 upgrade. Lockstep comes up on Blocks and on CitySample; the stall that SIM-59 hit did not reproduce, and the gate flies 2/2 with lockstep holding from arming to landing. The GPU-LiDAR still costs about 35&nbsp;ms a frame, so it stays off.</p>
+  <div class="mastmeta"><span>Lockstep bring-up <b>2 of 2 worlds</b></span><span>LiDAR <b>97 vs 62 ms</b></span><span>Lockstep gate <b>2/2</b></span></div>
 </header>
 
 <div class="grid g3">
@@ -202,9 +202,25 @@ footer{margin-top:70px;border-top:3px solid var(--ink);padding-top:16px;font-fam
 </svg>
 <figcaption>CitySample, lockstep on, 10:47:24 UTC onwards. On Blocks the same probe logged one enable and nothing else.</figcaption>
 </figure>
-<p>The SIM-59 stall did not reproduce: there PX4 heard nothing, and AirSim never logged a reset, so its update loop had stopped completely. Best guess: a cold-cache first run with far longer hitches, or the shared pause switch. Neither is proven. Next is a gate flight with lockstep on, and that needs the owner&rsquo;s go-ahead.</p>
+<p>The SIM-59 stall did not reproduce: there PX4 heard nothing, and AirSim never logged a reset, so its update loop had stopped completely. Best guess: a cold-cache first run with far longer hitches, or the shared pause switch. Neither is proven. The flight below came next.</p>
 
-<h2 id="lidar"><span class="secnum">03</span> The GPU-LiDAR&rsquo;s frame cost</h2>
+<h2 id="flight"><span class="secnum">03</span> The first flight with lockstep on</h2>
+<figure>
+<svg viewBox="0 0 980 170" role="img" aria-labelledby="flt">
+  <title id="flt">Gate flight timeline, 13:55:19 to 13:57: lockstep enabled at connect, two resets at 4 and 13 seconds during bring-up, then armed at 48 s, take-off at 50 s, landing at 92 s, with no lockstep event after the second reset.</title>
+  <line x1="40" y1="80" x2="940" y2="80" style="stroke:var(--ink2);stroke-width:1.4"/>
+  <rect x="40" y="70" width="200" height="20" style="fill:var(--ground);opacity:.25"/><text class="nlb" x="140" y="62" text-anchor="middle">bring-up</text>
+  <rect x="402" y="70" width="430" height="20" style="fill:var(--ok);opacity:.3"/><text class="nlb" x="617" y="62" text-anchor="middle">armed &rarr; take-off &rarr; gate &rarr; landing: lockstep unbroken</text>
+  <circle cx="40" cy="80" r="6" style="fill:var(--ok)"/>
+  <rect x="73" y="70" width="5" height="20" style="fill:var(--stop)"/><rect x="143" y="70" width="5" height="20" style="fill:var(--stop)"/>
+  <text class="nlb" x="75" y="108" text-anchor="middle">reset</text><text class="nlb" x="145" y="108" text-anchor="middle">reset</text>
+  <text class="axl" x="40" y="140">0 s = PX4 connected, 13:55:19 UTC &middot; 8 px per s &middot; armed +48 s &middot; landing +92 s</text>
+</svg>
+<figcaption>CitySample gate, seed 1, SITL, owner-approved. <strong>2/2</strong>, 189.9&nbsp;s (186.5&nbsp;s without lockstep in SIM-59).</figcaption>
+</figure>
+<p>The chase video shows a normal flight: the street at spawn, the climb, the cruise between buildings, the landing back on the street. Pose split was 0.80&nbsp;m against 0.38&nbsp;m without lockstep; with one run of each, that can&rsquo;t be attributed. Left for SIM-60: a repeat flight to show repeatable timing, the shared pause switch, and whether lockstep becomes the default.</p>
+
+<h2 id="lidar"><span class="secnum">04</span> The GPU-LiDAR&rsquo;s frame cost</h2>
 <figure>
 <svg viewBox="0 0 980 210" role="img" aria-labelledby="lid">
   <title id="lid">Frame time at the CitySample spawn view: LiDAR on 97.3 ms with render thread 90.6 ms; LiDAR off 61.9 ms with render thread 20.4 ms. SIM-57 on 3.4.1: 84 versus 54 ms.</title>
@@ -220,7 +236,7 @@ footer{margin-top:70px;border-top:3px solid var(--ink);padding-top:16px;font-fam
 </figure>
 <p>4.0.0 dropped the two unread captures, but the cost is the depth capture per 60&deg; slice. At 10 rotations/s and ~16&nbsp;FPS, every frame needs three or four. <code>RotationsPerSecond</code> is the lever if a lighter LiDAR is ever wanted. Patch 0006&rsquo;s guard never fired (0 dropped slices). Point clouds reaching ROS&nbsp;2 were not verified.</p>
 
-<h2 id="slips"><span class="secnum">04</span> Slips, and one open failure</h2>
+<h2 id="slips"><span class="secnum">05</span> Slips, and one open failure</h2>
 <div class="note stop"><span class="lbl">Harness, mine</span>
 <p>The first LiDAR attempt captured no overlay: its helper imported a client that isn&rsquo;t installed, and the script hid the error. It now uses <code>scripts/airsim_rpc_client.py</code> and fails loudly. <code>--down</code>, called from inside the script, flagged the script itself as a running bring-up; <code>docker ps -a</code> showed nothing left.</p></div>
 <div class="note warn"><span class="lbl">Open</span>
@@ -228,7 +244,7 @@ footer{margin-top:70px;border-top:3px solid var(--ink);padding-top:16px;font-fam
 
 <footer>
   <span>Worklog &middot; 2026-12-21 &middot; SIM-60, SIM-61</span>
-  <span>no flights &middot; stack torn down after every bring-up</span>
+  <span>one flight &middot; stack torn down after every bring-up</span>
   <span><a href="index.html">Index</a></span>
 </footer>
 </div>
