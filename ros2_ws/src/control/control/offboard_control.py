@@ -35,7 +35,8 @@ from px4_msgs.msg import (
     VehicleStatus,
 )
 
-from drone_interfaces.msg import MissionCommand, MissionResult, MissionStatus
+from drone_interfaces.msg import (MissionCommand, MissionLimits, MissionResult,
+                                  MissionStatus)
 
 from control.frames import enu_to_ned, flu_to_enu, yaw_enu_to_ned, yaw_ned_to_enu
 from control import manual_policy
@@ -208,6 +209,11 @@ class OffboardControl(Node):
         self.result_path = self.get_parameter("result_path").value
         self.abort_file = self.get_parameter("abort_file").value
         self.manual = bool(self.get_parameter("manual").value)
+        # THE LAUNCH PARAMETERS ARE THE CEILINGS, and the page adjusts inside them (SIM-50).
+        # `move_limits` is what is in force now and the page may change it; `move_ceilings` is
+        # what it may never exceed. Keeping them separate is what lets policy stay where it is
+        # recorded -- a runtime value able to exceed its own launch parameter would make the
+        # parameter meaningless.
         self.move_limits = {
             "step_max_m": float(self.get_parameter("move_step_max_m").value),
             "radius_max_m": float(self.get_parameter("move_radius_max_m").value),
@@ -215,6 +221,9 @@ class OffboardControl(Node):
             "alt_max_m": float(self.get_parameter("move_alt_max_m").value),
             "yaw_step_max_rad": float(self.get_parameter("move_yaw_step_max_rad").value),
         }
+        self.move_ceilings = {k: self.move_limits[k]
+                              for k in ("step_max_m", "radius_max_m", "alt_min_m", "alt_max_m")}
+        self.last_clamp = ""
         raw_wps = list(self.get_parameter("waypoints_enu").value or [])
         # A single 0.0 is the "unset" sentinel — ROS 2 rejects a genuinely empty double
         # array as an ambiguous type, so it cannot be the default.
@@ -253,6 +262,14 @@ class OffboardControl(Node):
         # TRANSIENT_LOCAL on the result so a late subscriber (or a recorder started after
         # the flight ends) still receives the verdict rather than missing it by a second.
         self.pub_status = self.create_publisher(MissionStatus, "/mission/status", 10)
+        # LATCHED, so a browser opened at any moment sees the envelope in force rather than
+        # waiting for the next change. SIM-47 put these bounds in the node and nowhere else,
+        # which is right; it just left the page unable to say what they were.      (SIM-50)
+        self.pub_limits = self.create_publisher(
+            MissionLimits, "/mission/limits",
+            QoSProfile(reliability=ReliabilityPolicy.RELIABLE,
+                       durability=DurabilityPolicy.TRANSIENT_LOCAL,
+                       history=HistoryPolicy.KEEP_LAST, depth=1))
         self.pub_result = self.create_publisher(
             MissionResult, "/mission/result",
             QoSProfile(reliability=ReliabilityPolicy.RELIABLE,
@@ -301,6 +318,12 @@ class OffboardControl(Node):
         # written (`_publish_setpoint`'s default), so a mission run is bit-for-bit unchanged;
         # only MOVE ever alters it.                                                (SIM-47)
         self.target_yaw_enu = 0.0
+        # THE ABSOLUTE ENU HEIGHT A MANUAL TAKE-OFF CLIMBS TO.                     (SIM-53)
+        #
+        # None in mission mode, where `takeoff_altitude` is absolute above the EKF origin and
+        # must stay that way -- citysample-gate1 asks for 30 m and then flies waypoints at
+        # z = 30, so a relative reading would silently change what every scenario means.
+        self.takeoff_z: float | None = None
 
         self.rate_hz = rate
         self.timer = self.create_timer(1.0 / rate, self._tick)
@@ -319,6 +342,7 @@ class OffboardControl(Node):
         # is the per-run approval hard stop 1 asks for; this gate exists because a browser
         # button is not.
         if self.manual:
+            self._publish_limits()
             ok, why = simulator_present()
             self.manual_ready = ok
             if ok:
@@ -695,6 +719,10 @@ class OffboardControl(Node):
             self.get_logger().info("hold: already holding")
             return
 
+        if cmd == manual_policy.COMMAND_LIMITS:
+            self._do_limits(msg)
+            return
+
         if cmd == manual_policy.COMMAND_MOVE:
             self._do_move(msg)
             return
@@ -719,6 +747,15 @@ class OffboardControl(Node):
         alt = float(msg.altitude_m)
         if alt > 0.0:
             self.alt = alt
+        # RELATIVE TO WHERE THE AIRCRAFT IS, not to the EKF origin.                (SIM-53)
+        #
+        # "Take off to 10 m" means ten metres above here. It used to mean ten metres above the
+        # EKF origin, which was the same number for as long as the aircraft could only ever
+        # take off from where it had taken off. SIM-47 made it possible to land 114 m away on
+        # a building -- and a 10 m command then asked for a descent of 8.6 m INTO the roof.
+        # PX4 armed, never climbed, auto-disarmed, and nothing reported an error because
+        # nothing was in error: it flew exactly what it was told.
+        self.takeoff_z = cur[2] + self.alt
         # Home is re-read at every takeoff rather than kept from start-up. The vehicle may
         # have been landed somewhere else, or moved; a stale home would fly it back to a
         # position nobody asked for.
@@ -727,9 +764,61 @@ class OffboardControl(Node):
         # Reset per sortie, so a second take-off does not inherit the heading the last one
         # was left yawed to. 0.0 is what every non-manual setpoint carries.        (SIM-47)
         self.target_yaw_enu = 0.0
+        # The fence is centred on home, and home is re-read here, so the circle follows the
+        # aircraft between sorties. Republished so the page's distance readout re-centres too.
+        self.last_clamp = ""
+        self._publish_limits()
         self.get_logger().info(
-            f"takeoff commanded to {self.alt} m from ENU=({cur[0]:.2f}, {cur[1]:.2f})")
+            f"takeoff commanded to {self.alt} m above the aircraft "
+            f"(ENU z {cur[2]:.2f} -> {self.takeoff_z:.2f}) "
+            f"from ENU=({cur[0]:.2f}, {cur[1]:.2f})")
         self._enter(State.STREAM_SETPOINTS)
+
+    def _publish_limits(self) -> None:
+        """Say what the envelope is, so the page can show it before it bites."""
+        m = MissionLimits()
+        m.header.stamp = self.get_clock().now().to_msg()
+        m.header.frame_id = "map"
+        m.step_max_m = float(self.move_limits["step_max_m"])
+        m.radius_max_m = float(self.move_limits["radius_max_m"])
+        m.alt_min_m = float(self.move_limits["alt_min_m"])
+        m.alt_max_m = float(self.move_limits["alt_max_m"])
+        m.yaw_step_max_rad = float(self.move_limits["yaw_step_max_rad"])
+        m.step_max_ceiling_m = float(self.move_ceilings["step_max_m"])
+        m.radius_max_ceiling_m = float(self.move_ceilings["radius_max_m"])
+        m.alt_max_ceiling_m = float(self.move_ceilings["alt_max_m"])
+        home = self.home_enu
+        m.home_valid = home is not None
+        m.home_x = float(home[0]) if home else 0.0
+        m.home_y = float(home[1]) if home else 0.0
+        m.last_clamp = self.last_clamp
+        self.pub_limits.publish(m)
+
+    def _do_limits(self, msg: MissionCommand) -> None:
+        """Adjust the envelope from the page.                                     (SIM-50)
+
+        These bounds are ERGONOMIC, not the safety boundary -- what keeps this safe is the
+        SITL interlock and the one-topic publish allowlist. Pretending otherwise is what made
+        them untouchable, and a 50 m fence then stopped the operator surveying the thing they
+        came to survey.
+        """
+        requested = {
+            "step_max_m": float(msg.limit_step_max_m),
+            "radius_max_m": float(msg.limit_radius_max_m),
+            "alt_min_m": float(msg.limit_alt_min_m),
+            "alt_max_m": float(msg.limit_alt_max_m),
+        }
+        new, notes = manual_policy.clamp_limits(requested, self.move_ceilings, self.move_limits)
+        changed = {k: v for k, v in new.items() if self.move_limits.get(k) != v}
+        self.move_limits.update(new)
+        if notes:
+            self.get_logger().warning("limits capped: " + "; ".join(notes))
+        self.get_logger().info(
+            f"limits now radius={self.move_limits['radius_max_m']:.0f} m "
+            f"step={self.move_limits['step_max_m']:.0f} m "
+            f"alt={self.move_limits['alt_min_m']:.0f}..{self.move_limits['alt_max_m']:.0f} m"
+            + (f" (changed: {sorted(changed)})" if changed else " (unchanged)"))
+        self._publish_limits()
 
     def _do_move(self, msg: MissionCommand) -> None:
         """Nudge the hold point, inside the envelope.                             (SIM-47)
@@ -764,9 +853,16 @@ class OffboardControl(Node):
 
         self.target_enu = target
         if notes:
-            # EVERY CLAMP IS SAID OUT LOUD. A fence the operator cannot feel is a fence they
-            # will keep pushing against while wondering why the aircraft stopped responding.
-            self.get_logger().warning("move clamped: " + "; ".join(notes))
+            # EVERY CLAMP IS SAID OUT LOUD -- in the log AND on /mission/limits, because a red
+            # line in a log strip was demonstrably not enough: the aircraft slid along the
+            # fence and the operator could only ask why it had stopped going forward.
+            self.last_clamp = "; ".join(notes)
+            self.get_logger().warning("move clamped: " + self.last_clamp)
+            self._publish_limits()
+        elif self.last_clamp:
+            # Cleared as soon as a command is obeyed in full, so the banner reflects now.
+            self.last_clamp = ""
+            self._publish_limits()
         self.get_logger().info(
             f"move -> ENU=({target[0]:.1f}, {target[1]:.1f}, {target[2]:.1f}) "
             f"yaw={math.degrees(self.target_yaw_enu):.0f} deg")
@@ -808,7 +904,10 @@ class OffboardControl(Node):
         if self.status and self.status.arming_state == VehicleStatus.ARMING_STATE_ARMED:
             self.get_logger().info("armed")
             home = self.home_enu or (0.0, 0.0)
-            self.target_enu = (home[0], home[1], self.alt)
+            # Manual take-offs climb to an absolute height computed from where the aircraft
+            # actually is (see _apply_command); mission take-offs use the absolute parameter.
+            self.target_enu = (home[0], home[1],
+                               self.alt if self.takeoff_z is None else self.takeoff_z)
             self._enter(State.TAKEOFF)
 
     def _do_takeoff(self) -> None:

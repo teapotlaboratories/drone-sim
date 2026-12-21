@@ -164,15 +164,28 @@ def test_pkill_patterns_cannot_match_the_entrypoint():
 
 # --- the spotlight layout ---------------------------------------------------------- (SIM-49)
 
-def test_spotlight_never_touches_src_or_moves_the_dom():
-    """A swap must be a re-layout only. Reassigning `src` or moving the <img> tears down the
-    multipart stream and re-opens it, so the view just asked for goes blank for about a second
-    — at exactly the moment someone wanted to look at it."""
+def test_spotlight_never_touches_the_camera_streams():
+    """A swap must be a re-layout as far as the VIDEO is concerned. Reassigning `src` or moving
+    an <img> tears down the multipart stream and re-opens it, so the view just asked for goes
+    blank for about a second — at exactly the moment someone wanted to look at it.
+
+    The ban is on touching the streams, not on touching the DOM at all: SIM-51 appends the
+    joystick overlay to the promoted figure, which is a plain div and costs nothing to move.
+    The first version of this test forbade `appendChild` outright and failed on that — it was
+    asserting the letter of the rule rather than the thing the rule protects."""
     app = (REPO / "ros2_ws/src/webui/webui/static/app.js").read_text()
     fn = app[app.index("function setSpotlight("):]
     fn = fn[:fn.index("\n}")]
-    for forbidden in (".src", "appendChild", "insertBefore", "prepend(", "replaceChild"):
-        assert forbidden not in fn, f"setSpotlight uses {forbidden} — that restarts the stream"
+    assert ".src" not in fn, "setSpotlight reassigns a src — that restarts a stream"
+    for cam in ("cam-chase", "cam-drone", "cam-depth"):
+        assert cam not in fn, f"setSpotlight touches {cam} directly"
+    # Whatever it does move must not be an image element.
+    for moved in re.findall(r"appendChild\((\w+)\)", fn):
+        assert moved == "joy", f"setSpotlight moves {moved!r}; only the overlay may be moved"
+    # And the overlay needs a positioned ancestor or it renders against the page.
+    css = (REPO / "ros2_ws/src/webui/webui/static/style.css").read_text()
+    vp = css[css.index(".viewport {"):]
+    assert "position: relative" in vp[:200], ".viewport must be a positioning context"
     assert "classList.toggle('spot'" in fn
 
 
@@ -190,10 +203,16 @@ def test_spotlight_choice_survives_a_reload_but_never_breaks_the_page():
     """localStorage throws outright in a private window or with site data blocked, and the
     page must still render."""
     app = (REPO / "ros2_ws/src/webui/webui/static/app.js").read_text()
-    assert app.count("localStorage") == 2
-    for m in re.finditer(r"localStorage", app):
-        window = app[max(0, m.start() - 220):m.start() + 120]
-        assert "try {" in window, "every localStorage access must be guarded"
+    # NOT a count. The first version asserted exactly two accesses and failed the moment the
+    # joystick added its own remembered setting — a test that has to be edited every time the
+    # feature it guards is extended is one people learn to edit rather than heed.
+    hits = list(re.finditer(r"localStorage", app))
+    assert hits, "the page no longer remembers anything — is that intended?"
+    for m in hits:
+        window = app[max(0, m.start() - 260):m.start() + 120]
+        assert "try {" in window, (
+            "an unguarded localStorage access: it throws outright in a private window or with "
+            "site data blocked, and the page must still render")
 
 
 def test_an_impossible_range_refuses_to_start():
@@ -222,3 +241,138 @@ def test_the_vendored_control_library_is_tracked_by_git():
     r = subprocess.run(["git", "ls-files", "--error-unmatch", lib],
                        cwd=REPO, capture_output=True)
     assert r.returncode == 0, f"{lib} is not tracked by git — a fresh clone would ship no ROSLIB"
+
+
+# --- the joystick overlay ----------------------------------------------------- (SIM-51)
+
+def _app():
+    return (REPO / "ros2_ws/src/webui/webui/static/app.js").read_text()
+
+
+def test_the_joystick_emit_rate_is_bounded_by_construction():
+    """A joystick is continuous and /mission/command is discrete, so a held stick emits
+    repeated nudges — the exact shape of the SIM-50 runaway, where key auto-repeat fired 10
+    commands/second and the hold point outran an aircraft capped at 12 m/s.
+
+    The rate must come from a fixed tick and a maximum RATE, not from whatever the browser
+    chooses to repeat at."""
+    app = _app()
+    assert "JOY_TICK_HZ" in app and "JOY_RATE_CAP_MS" in app
+    hz = float(re.search(r"JOY_TICK_HZ\s*=\s*([\d.]+)", app).group(1))
+    cap = float(re.search(r"JOY_RATE_CAP_MS\s*=\s*([\d.]+)", app).group(1))
+    # MPC_XY_VEL_MAX is 12 m/s on this airframe; the hold point must stay trackable.
+    assert cap <= 8.0, f"full deflection moves the hold point at {cap} m/s"
+    assert 1 <= hz <= 20, "an unbounded or absurd tick rate"
+    assert "setInterval(" in app, "the ticker must be a fixed interval, not an event repeat"
+
+
+def test_the_step_slider_sets_the_stick_speed_but_cannot_uncap_it():
+    """One control for "how much movement per unit of input" — metres per press for the D-pad,
+    metres per second for a fully deflected stick.
+
+    But the slider is not the last word. step_max_m reaches 20 m, and 20 m per tick at 5 Hz is
+    100 m/s of commanded target movement against an aircraft capped at 12 m/s: the SIM-50
+    runaway with a different input device. The rate must be min(slider, cap)."""
+    app = _app()
+    assert "function joyRate()" in app
+    fn = app[app.index("function joyRate()"):]
+    fn = fn[:fn.index("\n}")]
+    assert "Math.min(" in fn and "JOY_RATE_CAP_MS" in fn and "stepSize()" in fn
+    # and the tick must use it, not the raw slider
+    tick = app[app.index("setInterval(() => {"):]
+    tick = tick[:tick.index("}, 1000 / JOY_TICK_HZ)")]
+    assert "joyRate()" in tick and "stepSize()" not in tick
+
+
+def test_the_slider_reaches_the_nodes_step_cap():
+    """A slider that stopped at 5 m while the node accepted 20 m left range no control could
+    reach."""
+    html = (REPO / "ros2_ws/src/webui/webui/static/index.html").read_text()
+    m = re.search(r'id="step"[^>]*max="([\d.]+)"', html)
+    assert m and float(m.group(1)) >= 10.0
+
+
+def test_the_joystick_has_a_deadzone():
+    """A resting finger must not drift the aircraft."""
+    app = _app()
+    dz = float(re.search(r"JOY_DEADZONE\s*=\s*([\d.]+)", app).group(1))
+    assert 0.05 <= dz <= 0.3
+
+
+def test_the_joystick_is_inert_unless_hovering():
+    """Same rule the D-pad follows — MOVE is accepted from HOVER only."""
+    app = _app()
+    tick = app[app.index("setInterval(() => {"):]
+    tick = tick[:tick.index("}, 1000 / JOY_TICK_HZ)")]
+    assert "ALLOWED.move.has(flightState)" in tick
+
+
+def test_both_input_paths_publish_through_one_function():
+    """The D-pad and the joystick must not grow separate ideas of what a MOVE is."""
+    app = _app()
+    assert app.count("command: 'move'") == 1, "more than one place builds a move command"
+    assert "function sendMove(" in app
+
+
+def test_the_overlay_is_moved_not_duplicated():
+    """One overlay to keep in step, and it must follow whichever view is spotlighted."""
+    app = _app()
+    assert app.count("createElement('div')") >= 1
+    assert "vp.appendChild(joy)" in app, "the overlay must go into .viewport"
+    html = (REPO / "ros2_ws/src/webui/webui/static/index.html").read_text()
+    assert 'class="stick' not in html, "the sticks should be built once in JS, not in markup"
+
+
+def test_joy_is_declared_before_anything_touches_it():
+    """setSpotlight() and refreshButtons() both run during load. A `const` in its temporal
+    dead zone throws even through `typeof`, which would take the whole page down at load."""
+    app = _app()
+    decl = app.index("let joy = null;")
+    for use in ("if (vp && joy)", "if (joy) joy.classList"):
+        assert app.index(use) > decl, f"{use!r} runs before joy is declared"
+
+
+def test_touch_drags_do_not_scroll_the_page():
+    css = (REPO / "ros2_ws/src/webui/webui/static/style.css").read_text()
+    stick = css[css.index(".stick {"):]
+    assert "touch-action: none" in stick[:400]
+
+
+def test_the_page_is_served_with_no_store():
+    """MEASURED: the joystick shipped, curl confirmed the server was sending it, and the
+    operator's browser still showed the previous page. `python3 -m http.server` sends
+    Last-Modified and no Cache-Control, so a browser may apply its own heuristic freshness and
+    never revalidate.
+
+    For a page that flies an aircraft a stale copy is worse than a slow one — the buttons on
+    screen may silently not match what the node accepts. The bug report this produces is "I
+    don't see it", which is as much information as a stale cache ever gives you."""
+    serve = (REPO / "ros2_ws/src/webui/webui/serve.py").read_text()
+    assert "no-store" in serve
+    launch = (REPO / "ros2_ws/src/webui/launch/webui.launch.py").read_text()
+    cmd = launch[launch.index("page = ExecuteProcess("):]
+    cmd = cmd[:cmd.index(")")]
+    assert "webui.serve" in cmd, "the launch still runs the caching stdlib server"
+    assert '"http.server"' not in cmd
+
+
+def test_no_top_level_const_is_used_before_it_is_declared():
+    """TEMPORAL DEAD ZONE, and this is the second time it has bitten.
+
+    `app.js` is a classic script: top-level statements run in order, and a `const` read before
+    its own line throws a ReferenceError — which aborts the REST of the script. Both times the
+    visible symptom was a control that silently did nothing (`joy` left null), not an error
+    anyone would connect to ordering.
+
+    BOTH comment styles are stripped first. Prose that names a constant above its declaration
+    is often exactly where the explanation belongs — and the first version of this test stripped
+    only `//` lines, so it fired on the word ALLOWED inside the file's opening block comment."""
+    app = _app()
+    code = re.sub(r"/\*.*?\*/", "", app, flags=re.S)                     # block comments
+    code = "\n".join(re.sub(r"//.*$", "", line) for line in code.splitlines())  # line comments
+    for m in re.finditer(r"^const ([A-Z][A-Z0-9_]*) =", code, re.M):
+        name, decl = m.group(1), m.start()
+        earlier = re.search(rf"\b{name}\b", code[:decl])
+        assert earlier is None, (
+            f"{name} is used at offset {earlier.start()} but declared at {decl} — a const in "
+            "its temporal dead zone throws and takes the rest of the script with it")

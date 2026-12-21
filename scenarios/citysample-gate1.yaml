@@ -37,7 +37,13 @@ world: ${DRONE_SIM_WORLDS}/CitySample/CitySample.uproject
 # putting this scenario in a 40-seed gate.
 sensors:
   - depth
-  - lidar
+  # lidar REMOVED 2026-09-03 (SIM-57), and the settings.json that would supply it now has the
+  # sensor disabled. It was not paying for itself: the GPU-LiDAR issues three full scene
+  # renders per frame on the RENDER thread (LidarCamera.cpp:350-352), two of which are
+  # discarded, and it was half of the six renders per frame that held the whole simulator to
+  # ~10 FPS. The measured 5.5 Hz noted above was it failing to keep up, not it working.
+  # This gate is a FLIGHT gate; re-add it here only together with a --settings file that
+  # enables the sensor, or the preflight topic wait will fail before the aircraft moves.
   - imu
   - gps
   - magnetometer

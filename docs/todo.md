@@ -4433,6 +4433,586 @@ takeoff case has a different root (the two failures are 2 of 7, so the rate is l
 
 ---
 
+## `SIM-57` — The scene is rendered six times a frame
+
+**Status:** 🔵 **OPEN, filed 2026-09-03; the GPU-LiDAR half LANDED 2026-12-20.** The LiDAR is
+off in `sim/ue5/settings.json` (84 → 54 ms per frame at the same view). What remains is the
+render-thread-bound frame itself: an editor build against uncooked content. Found while answering the owner's *"why is the
+onboard only 8Hz?"*, then re-opened by their follow-up: *"this is confusing. A game can easily
+run 60 FPS on this machine. What causes this limitation?"* — which was right, and the reason
+the first diagnosis below is struck through.
+
+### The answer, from UE's own instrumentation
+
+```
+Frame:     116.46 ms   (8.6 FPS)      Draws:  8080
+Game:       18.50 ms   <- fine, ~54 FPS of work
+Draw:      108.37 ms   <- the frame IS the render thread
+RHIT:       27.37 ms                  Mesh draw calls: avg 12,690  max 16,593
+GPU Time:   45.32 ms                  RenderRes: 72.9% (1400x788) -- already scaled down
+```
+
+`stat scenerendering` gives the reason in one number: **`InitViews` CallCount = 6**. Six scene
+renders per frame (`Dynamic shadow setup` 12, `Translucency drawing` 13). A game hits 60 FPS on
+this bench because it renders the scene **once**; this renders it six times, from an editor
+build, against uncooked content.
+
+**All six are accounted for, and five are sensors re-rendering the world:**
+
+| # | view | why it renders | ours to change? |
+|---|---|---|---|
+| 1 | main viewport | the thing on screen | — |
+| 2 | `front_center` Scene | **`"ForceUpdate": true`** in our settings.json | **yes** |
+| 3 | `front_center` DepthPlanar | on request; at 8.6 Hz that is ~1 per frame | yes, via poll rate |
+| 4 | GPU LiDAR depth | `LidarCamera.cpp:350`, every frame | only by disabling the sensor |
+| 5 | GPU LiDAR **segmentation** | `:351`, every frame — **result discarded** | only by disabling the sensor |
+| 6 | GPU LiDAR **intensity** | `:352`, every frame — **result discarded** | only by disabling the sensor |
+
+**Half the frame is the GPU LiDAR, and a third of the frame is thrown away.** `ALidarCamera::Tick`
+(`:126`) calls `Update` every frame, and the three `CaptureScene()` calls at `:350-352` sit
+behind **one** guard — `sensor_sum_rotation_angle_ > h_delta_angle_` (`:310`). With our settings
+that threshold is `360/(512-1)` = **0.70°** while the sensor turns **419° per frame**, i.e. 595x
+over. It fires every frame, always.
+
+Two of those three renders produce nothing we use. `GroundTruth` and `GenerateIntensity` both
+default to **false** and we never set them — but the flags gate only whether the *data* is read,
+not whether the scene is *rendered*. `capture_2D_segmentation_->CaptureScene()` and
+`capture_2D_intensity_->CaptureScene()` are called unconditionally.
+
+**`RotationsPerSecond` cannot be tuned out of this.** Even at 1 rot/s the guard is still 60x
+over threshold. It is three scene renders per frame or none — the sensor is on or off. Our
+settings file calls the LiDAR config *"modest deliberately: the lidar shares a GPU with the
+renderer"*, which is true of the GPU and wrong about the render thread.
+
+There is also a vicious circle in it: `:334` caps the rotation processed per frame at the
+camera FOV (≤178°), so at 419° needed per frame the LiDAR can **never** complete a revolution in
+real time. It falls further behind the slower the frame rate gets, while still costing three
+renders a frame.
+
+**And the drone camera is ours too.** `sim/ue5/settings.json` sets **`"ForceUpdate": true`** on
+the front_center Scene camera, which calls `setCameraTypeUpdate(Scene, false)`
+(`PIPCamera.cpp:730` → `:455-459`) and sets `bCaptureEveryFrame = true` — re-rendering the whole
+scene every frame whether or not anybody asked for an image. Upstream flags it **"costly for
+performance!"** and says the cost scales with the number of enabled cameras. The comment in our
+own settings file records it being adopted for image quality with *"no measurable frame-rate
+cost"* — a measurement that cannot have been taken on CitySample.
+
+That also explains why stopping `airsim_node` barely helped (+13%): the captures do not care
+whether anyone is requesting images.
+
+### MEASURED 2026-09-03 — the LiDAR is worth 55% of the frame rate, `ForceUpdate` is free
+
+Four bring-ups of CitySample, all at the same spawn and **the identical view** (the plaza bench
+by the origin), read off UE's own `stat unit`. Comparisons are only made within a matched pair,
+because the perception graph polling images at 20 Hz is itself a view and changes the answer.
+
+| run | LiDAR | `ForceUpdate` | perception | Frame | Draw | Draws | InitViews |
+|---|---|---|---|---|---|---|---|
+| A | **on** | on | off | **83.93 ms** | 77.24 | 5564 | 5 |
+| B | off | on | off | **54.13 ms** | 26.33 | 771 | **2** |
+| C | off | **off** | on | 58.05 ms | 58.15 | 834 | — |
+| D | off | on | on | 59.80 ms | 59.79 | 595 | — |
+
+**A vs B — disabling the GPU LiDAR: 83.93 → 54.13 ms, i.e. 11.9 → 18.5 FPS, +55%.** The render
+thread falls 77.24 → 26.33 ms (2.9x) and draw calls 5564 → 771 (7.2x). `InitViews` goes 5 → 2,
+which is exactly the three `CaptureScene()` calls removed. This is the change that shipped.
+
+**C vs D — `ForceUpdate: false` buys nothing: 58.05 vs 59.80 ms, ~3%, inside the run-to-run
+spread** (the two runs differ more in draw calls, 834 vs 595, than in frame time). The onboard
+camera rate is identical either way: **5.779 Hz vs 5.786 Hz**.
+
+**So `ForceUpdate` stays true, and the settings.json comment claiming "no measurable frame-rate
+cost" was right** — for a reason worth writing down. `bCaptureEveryFrame` only costs an extra
+view when *nobody is asking for images*. With the perception graph running it requests the
+camera at 20 Hz against a 16.7 FPS render, so the capture renders about once a frame whether or
+not `ForceUpdate` forces it. It is free in the configuration this project actually flies, and
+the image quality it buys (13.9% less high-frequency noise, no TSR fringing) is kept for free.
+
+**A caveat on A/B:** that pair was measured without the perception graph, C/D with it. The
+LiDAR's three captures are issued from its own `Tick` and do not depend on anybody requesting
+images, so the ~30 ms should be additive either way — but the 55% figure is measured in the
+no-perception condition, not the flying one.
+
+**A methodology note, because it nearly produced a wrong answer.** The first attempt measured
+Blocks, not CitySample: `sim_up.sh` defaults to the vendored Blocks environment and the world
+has to be named with `--world`. It showed an empty grey plane, 58 draw calls and a map of
+`/Game/FlyingCPP/Maps/FlyingExampleMap` instead of `Small_City_LVL`. Any before/after taken
+across that would have been meaningless, and the giveaway was the frame JPEG sitting at 51 KB
+when a streamed city is ~125 KB.
+
+### The tests to run, biggest first
+
+1. **`"Enabled": false` on `gpulidar`** — **DONE 2026-09-03, not yet measured.** Removes 3 of
+   6 views, two of which are discarded. Done in `sim/ue5/settings.json` itself, by the owner's
+   decision: *"there should be no special --no-lidar. Let's just configure it from the
+   configuration file."* A `sim_up.sh --no-lidar` flag was built first and reverted — the
+   config file is the configuration, and a bespoke flag for one sensor is not.
+   Follow-through: `citysample-gate1` no longer declares `lidar` (it is a flight gate, and the
+   preflight topic wait would otherwise fail before the aircraft moved).
+   **`citysample-sensors` and `blocks-sensors` still declare it** and are now
+   `--settings`-only — surveying the LiDAR is the point of them, so the right file for them is
+   one that enables it. `tests/test_sensor_config.py` holds the two halves together and names
+   those two as the only exemptions, so a new scenario asking for `lidar` fails at edit time
+   rather than after a bring-up.
+2. **Guard the two discarded captures** behind `ground_truth` / `generate_intensity` — a
+   `patches/cosys-airsim/` patch of `LidarCamera.cpp:351-352`. Keeps the LiDAR and still
+   removes 2 of 6 views. Worth reporting upstream: the flags exist, they just gate the wrong
+   thing.
+3. **`"ForceUpdate": false`** — removes 1 of 6. A real trade-off, not a free win: `ForceUpdate` was turned on because without it TSR/TAA never converges through the
+capture path, which cost 13.9% more high-frequency noise at 1080p and showed as colour fringing
+on foliage. **Frame rate against image quality, and the decision is the owner's.** Measure the
+onboard camera's own rate too — capture-on-request may cost it latency.
+
+Secondary, and untested: the project is uncooked (`Content/`, no `.pak`, no `Cooked/`) and runs
+from the `UnrealEditor` binary, which inflates render-thread cost on top of the six views.
+
+### ~~First diagnosis: the game thread~~ — WRONG, kept as the record
+
+~~The game thread is saturated at 99.5% of one core.~~ It is at **18.5 ms of a 116 ms frame**.
+The 99.5% in `/proc` was the game thread **spin-waiting on the renderer**, which is
+indistinguishable from work by CPU percentage alone. Every conclusion below was drawn from
+outside the engine and is preserved because the numbers are still true — they were just
+measuring the wrong thing.
+
+## Superseded measurements — outside-the-engine, still valid as data
+
+**Status:** 🔵 **OPEN, filed 2026-09-03.** Found while answering the owner's question *"why is
+the onboard only 8Hz? that is very low. What's the source rate?"* — a question `SIM-56` had
+answered with an inherited claim instead of a measurement.
+
+**The source rate is ~10.7 new frames per second, and every camera on the stack inherits it.**
+
+Measured by hashing consecutive frames, which separates *frames delivered* from *pictures that
+changed*:
+
+| stream | frames/s delivered | **distinct pictures/s** |
+|---|---|---|
+| chase (X grab, asked for 30) | 16.6 | **10.7** |
+| onboard (AirSim RPC) | 8.8 | 8.8 |
+
+So the onboard camera at 8.8 Hz is not far off the ceiling: the renderer only produces ~10.7.
+The `simGetImages` readback costs the ~2 Hz difference, not the other ~20. **A readback fixed
+to zero cost would buy under 2 Hz.**
+
+### Where it goes
+
+Per-thread CPU inside the UE process, sampled over 4 s:
+
+```
+total 560% (5.6 of 24 cores)
+  UnrealEditor (GameThread)   99.5%   <-- saturated, one core
+  RHIThread                   47.2%
+  RenderThread 0              43.8%
+```
+
+GPU: **42% on the 3080**, 6% memory-controller. Render and RHI threads are both about half
+idle. **This is a single-thread CPU limit on the game thread**, which is why the repo's older
+note that the cameras are *"capped near 13–14 Hz at ANY resolution"* is true but misattributed:
+resolution does not matter because the game thread never touched the pixels. Lowering
+resolution, raising quality settings, or moving to the second GPU all aim at the three
+resources that are *not* busy.
+
+### Our share of it
+
+With `airsim_node` stopped outright — no RPC reaching the game thread at all — the display
+went **10.71 → 12.14 distinct frames/s**. So the whole ROS 2 wrapper, including the 333 Hz
+state poll (`update_airsim_control_every_n_sec=0.003`), costs about **13% of the frame rate**
+and the remaining ~87% is CitySample itself. The game thread stayed at 99% either way.
+
+### Consequence for `SIM-56`
+
+Chase is published at 30 Hz but only ~10.7 of those frames are new pictures, so roughly two in
+three are byte-identical duplicates, and `web_video_server` forwards only ~16.6 of the 30 to
+the browser anyway. The 5.02 Mbit/s measured there is paying to send each real frame about
+1.5x. Dropping duplicates in `chase_camera` before publishing (the JPEGs are byte-identical,
+so a hash compare is enough) would cut that with no visible change, and would adapt on its own
+if the renderer ever gets faster. Cheaper and more honest than hard-coding a lower `chase_fps`.
+
+### Worth trying, in cost order — none of it measured yet
+
+1. **CitySample's own simulation.** Crowds, traffic and World Partition all tick on the game
+   thread and are the obvious suspects for the other 87%. `simRunConsoleCommand` can test cvars
+   live, without a restart.
+2. **`r.ViewDistanceScale` / `sg.ViewDistanceQuality`** — fewer actors ticking, not fewer
+   pixels. The only scalability knobs that touch the thread that is actually busy.
+3. **Drop the state poll from 333 Hz.** It was set to match the native IMU rate so samples are
+   neither duplicated nor dropped, which is a real reason — but it is worth knowing what
+   fraction of that 13% is this one setting before defending it.
+4. **A lighter world.** Confirms the diagnosis rather than fixing it: if Blocks renders at
+   60 FPS on this bench, the ceiling is CitySample's content, full stop.
+
+### Measured 2026-09-03 — it is content, not hardware
+
+Answering the owner's follow-up *"is this a hardware limitation? If I have a beefier machine,
+would this increase?"*. Each row is distinct pictures per second off the chase grab; baseline
+was re-measured either side of every change, and its own spread (9.93–10.71) is the noise floor.
+
+| change | distinct frames/s | vs baseline |
+|---|---|---|
+| baseline | 10.64 | — |
+| game+render threads pinned to P-cores | 11.21 | **+6%** |
+| whole process pinned to P-cores | 10.93 | +3% |
+| `r.ViewDistanceScale 0.1` | 11.00 | +3% |
+| **all `sg.*` scalability at 0** | **16.93** | **+59%** |
+| restored | 9.93 | — |
+
+**The bench is not the limit.** 5.6 of 24 cores are busy, the GPU sits at 42%, and the render
+and RHI threads are each about half idle — so cores, GPU and memory bandwidth are all already
+spare. Only single-thread speed matters, and this box is an **i9-12900K boosting to 4.9 GHz**,
+near the top of what exists; the fastest current desktop parts are perhaps 30–40% better
+single-threaded, which would buy ~14 FPS. The scalability settings bought more than that for
+nothing.
+
+**Scheduling is a small, free win.** The game thread was migrating across 15 CPUs in 10 s and
+landing on an E-core (3.9 GHz vs 5.1) in 30% of samples. Pinning it to P-cores is +6% and costs
+a `taskset`. Pinning the *whole* process is worse than pinning the two threads that matter.
+
+**But +59% at lowest quality is a trap, and the trade-off is the point of the project.** This is
+a *photoreal* simulator; `sg.GlobalIlluminationQuality 0` turns off Lumen and the image stops
+being the thing the renderer is here to produce. The useful follow-up is to bisect that group —
+`r.ViewDistanceScale` alone was only +3%, so the cost is concentrated in one or two of the six —
+and keep whatever is not carrying its weight visually.
+
+**Still untested, and probably the biggest lever: the project is uncooked.** `/world` has
+`Content/`, `Intermediate/` and `DerivedDataCache/` but **no `.pak` and no `Cooked/`**, and it
+runs from the `UnrealEditor` binary with `-game` — a Development Editor build against uncooked
+assets. A packaged build is commonly a large multiple on content this heavy. A `UnrealGame`
+binary is already present in the image. The complication is that the AirSim plugin has to work
+in a packaged build, which is its own piece of work and why this is a lead rather than a plan.
+
+**Do not tune further without a profile.** What is established is *which thread* and *that
+content settings move it*; which of the six settings costs the 100 ms is still unbisected.
+
+---
+
+## `SIM-56` — 30 Hz where it is possible, and real encoding for the link
+
+**Status:** 🟢 **DONE 2026-09-03.** From the owner: *"can we increase it to 30FPS or
+30Hz? Can we also improve the video stream with proper encoding etc"*.
+
+Chase runs at **30 Hz for half the bandwidth it used at 10 Hz**. The other two cameras cannot
+be raised and the reason is not ours. Direction 2 below — H.264/VP9 — was measured and
+**rejected on evidence**, not skipped.
+
+**30 Hz is achievable on ONE of the three, and saying so up front matters more than trying.**
+
+| stream | before | now | ceiling | why |
+|---|---|---|---|---|
+| chase | 10.0 Hz | **30.0 Hz** | transport only | a screen grab; `chase_fps` is ours |
+| onboard | 8.1 Hz | 8.6 Hz | **~10.7 Hz** | the renderer, see `SIM-57` — *not* the RPC |
+| depth | 8.1 Hz | 8.3 Hz | follows onboard | same RPC, one frame behind |
+
+> **Corrected 2026-09-03.** This ticket first blamed the onboard rate on AirSim's
+> `simGetImages` readback, repeating a claim inherited from `record_chase.sh` rather than
+> measuring it. That is wrong: **UE renders ~10.7 new frames a second**, so 8.6 Hz is close
+> to everything there is to have. `SIM-57` has the evidence.
+
+`record_chase.sh` records the readback as *"capped near 13–14 Hz at ANY resolution"*, quickstart
+measured 17.1 Hz on Blocks and `citysample-gate1` ~10.6 Hz on CitySample. Resolution does not
+buy anything, because the cap is the readback rather than the pixels. The onboard poll already
+*asks* for 20 Hz and gets 8.6, so the two vehicle cameras cannot reach 30 by any parameter, and
+a change that claimed to would just be moving the cap somewhere less visible.
+
+### Encoding — H.264 was tried, measured, and rejected
+
+`web_video_server` ships `h264`, `vp8` and `vp9` streamers and they are all loaded. **They
+produce nothing here.** The first reason was ours: they subscribe through `image_transport`,
+and the ground-station image declared only `image_transport/raw` while our camera topics are
+`CompressedImage`-only, so the streamer subscribed to a raw topic with no publisher and
+streamed zero bytes with no error. `compressed_image_transport` was added to the image and the
+Dockerfile now asserts the transport is declared, so that specific silence cannot come back.
+
+It did not help, and the rest of the chase is recorded because every step of it looked like
+the answer:
+
+- the transport hint is a **query parameter**, `?default_transport=compressed`, not a node
+  parameter — `ros2 param list` does not show it, and the streamers still produced nothing;
+- with a genuine `sensor_msgs/Image` publisher standing in front of them (via
+  `image_transport republish`) they **still** produced zero bytes;
+- and on client disconnect the server **aborted**: `terminate called after throwing an
+  instance of boost::system::system_error / Broken pipe`. One `<video>` pane closing would
+  take the whole ground station down with it.
+
+The measurement that ends the argument came from the stand-in publisher itself: republishing
+1080p to a raw topic sustained **8.2 Hz of a 30 Hz source**. Raw 1080p30 is ~186 MB/s and the
+transcode path has to carry it. So H.264 could not have delivered 30 FPS *even if the encoder
+worked* — it would have capped the stream below where MJPEG already is, on a request whose
+whole point was that the video felt slow. Direction 1 it is.
+
+### What tuning the MJPEG actually bought
+
+The encode was already happening — `chase_camera` runs ffmpeg — so resolution and quality were
+free knobs. All four configurations below held 30.0 Hz; the choice is purely bandwidth against
+sharpness:
+
+| config | bandwidth at 30 Hz |
+|---|---|
+| 1920x1080 `-q:v 6` | 26.20 Mbit/s |
+| 1920x1080 `-q:v 12` | 17.62 Mbit/s |
+| **1280x720 `-q:v 12`** | **5.05 Mbit/s** ← shipped |
+| 1280x720 `-q:v 18` | 3.68 Mbit/s |
+
+**5.03 Mbit/s measured on the wire afterwards, against 9.83 Mbit/s at 10 Hz before** — three
+times the frame rate for half the bandwidth, and a figure that stays usable over netbird where
+26 Mbit/s does not. The pane is scaled into a browser window well under 1080p anyway.
+
+### Two bugs this uncovered
+
+**`width`/`height` were cropping, not scaling.** `-video_size` before `-i` sets the x11grab
+capture *region*, so asking for 1280x720 took the top-left corner of the screen. Valid ffmpeg,
+valid stream, right frame rate, wrong picture — nothing errors. It was caught by a number that
+made no sense: the "smaller" capture measured **17.6 fps against 30.0 for the full screen**. It
+was not doing less work, it was doing different work. Fixed with a `scale=` filter after the
+input, and the command line moved into `mjpeg.ffmpeg_cmd()` so the argument *order* is now a
+test rather than a comment.
+
+**The rate meter was the slow thing.** `/sim/rates` reported chase at 18–19 Hz for a topic
+independently measured at **29.99 Hz** — rclpy was building a Python `CompressedImage`, and its
+`uint8[]` conversion, just to take an arrival timestamp. Raising the queue depth changed
+nothing (the executor never catches up); `raw=True` fixed it outright and it now reads 30.24
+against a true 30.000. This is the same failure as `SIM-27`: **an instrument reporting the
+fault it was itself causing**, and an operator reading that overlay would have concluded the
+simulator was slow. The caps were also raised to 30 so that a healthy stream is no longer
+shown sitting against a limit that no longer exists — depth measuring 7.9 Hz against a 10 Hz
+cap was too close to call.
+
+---
+
+## `SIM-55` — put the rates on the page, so "is it laggy" is answerable by looking
+
+**Status:** ✅ **DONE 2026-09-03.** `/sim/rates` published by a new `sim_stats` node; a
+**simulation** telemetry group and a rate badge on each video. **361 tests**, CI tier 1 green.
+Screenshot: `out/sim55-webui-rates.png`.
+
+Reading off the page now: **1.000x real time**, clock offset 1.79 s, chase **10.0 Hz / 10 cap**,
+onboard **8.1 Hz**, depth **8.1 Hz / 10 cap** — which answers the original question at a glance.
+The simulation is healthy and the lag is frame rate, two-thirds of it caps this project chose.
+
+**A silent no-op turned up while wiring it.** An earlier edit meant to add `depth_view` to
+`cmd_stop`'s SIGINT list used an unquoted pattern that matched nothing, and was applied with a
+bare `.replace()` and no assertion. So `stop` never sent depth_view SIGINT at all and it only
+ever died to the SIGKILL escalation — the `exit code -9` that had me hunting an OOM kill which
+had not happened. A test now checks the kill list against what `cmd_start` launches, rather
+than trusting either.
+
+**The question was reasonable and the page could not answer it.** Diagnosing it by hand took
+four separate measurements, and one of them was actively misleading:
+
+| measured | result |
+|---|---|
+| PX4 telemetry | 99.97 Hz (nominal 100) — the simulation is healthy |
+| `/clock` vs wall, drift over 22 s | **1.000x real time** — the sim keeps real time exactly |
+| chase frame age (stamp = publish) | **11 ms** — ROS transport is free |
+| onboard / depth frame "age" | 1416 ms — **a clock-epoch artifact, not latency** |
+
+That last row is the trap: AirSim stamps images with the simulator's clock, which sits a fixed
+**1.53 s** behind wall time. Comparing that stamp to `time.time()` reads as 1.4 s of lag and is
+nothing of the kind. The drift test is what separates them — a fixed offset is an epoch, a
+growing one is a simulator falling behind.
+
+**The actual answer is frame rate**: chase 10.0 Hz, onboard 8.9 Hz, depth 8.6 Hz. At ~9 fps
+motion looks choppy however low the latency is. Two of those three numbers are caps *this
+project chose* — `chase_fps` 10.0 and `depth_view`'s `max_hz` 10.0 — and the third is the
+AirSim RPC image ceiling under CitySample load.
+
+### What to build
+
+- **A rates node**, sim-side, publishing `/sim/rates`: the real-time factor and clock offset
+  (the "is the simulation keeping up" answer), plus the measured Hz of each camera topic.
+- **A telemetry group** for the simulation, beside the others.
+- **A badge overlaid on each video** showing that stream's source rate, so a slow pane is
+  attributable at a glance instead of by four commands.
+
+It subscribes to the three *compressed* topics to count — the same payloads
+`web_video_server` already takes, so the cost is one more local subscriber rather than a new
+stream. There is no count-only subscription in ROS 2, and no per-frame hook for an MJPEG
+`<img>` in a browser, so measuring it in the page was not an option.
+
+---
+
+## `SIM-54` — `web_ui.sh` made a dead component into a full bounce
+
+**Status:** ✅ **DONE 2026-09-03.** From the owner, twice: *"depth camera is missing now"*.
+
+Two defects in the launcher, each of which made the other worse.
+
+**`start` refused wholesale.** `gproc_up "webui.launch.py" && die` meant that if any one node
+had died — depth_view, say — the only remedy was `stop` then `start`, bouncing rosbridge, the
+video server, the page, the controller and the chase camera to repair one of them. The
+companion-side nodes already skipped-and-continued with a warning; the ground-station launch
+was the odd one out. It now does the same, so `start` repairs whatever is missing and leaves
+what is running alone.
+
+**`stop` SIGKILLed things that were already leaving.** A node drops out of the ROS graph
+*before* its process has finished exiting, so the settle loop could be satisfied while
+`ros2 launch` was still tearing down its children — and the survivor check escalated
+immediately. That produced `exit code -9` in depth_view's log, which reads exactly like an OOM
+kill and sent me looking for one that had not happened (`memory.events` reported `oom 0`). The
+check now retries for up to 10 s before reaching for SIGKILL.
+
+Together they made a loop: a bounce killed depth_view uncleanly, and repairing depth_view
+required another bounce.
+
+---
+
+## `SIM-53` — take-off altitude must be relative to where the aircraft is
+
+**Status:** ✅ **DONE 2026-09-03**, flown by the owner. Manual take-off is relative to the
+aircraft; mission take-off stays absolute. From the owner, flying: *"I can't takeoff"*.
+
+**Measured:** the aircraft was parked on a rooftop at `z = -18.58` — 18.6 m above the EKF
+origin, `dist_bottom` 0.10 m. The take-off box said 10 m. `_do_arm` targets
+`(home_x, home_y, self.alt)`, and `self.alt` is **absolute, above the EKF origin**, so the
+command was a **descent of 8.6 m into the roof**. PX4 armed, never climbed, auto-disarmed, and
+the controller sat in `TAKEOFF` until its timeout. Nothing reported an error, because nothing
+was in error: it flew exactly what it was told.
+
+**This was always latent and only `SIM-47` could expose it.** Before movement existed the
+aircraft only ever took off from where it took off, so "10 m above the origin" and "10 m above
+here" were the same number. Landing 114 m away on a building made them differ by 8.6 m.
+
+### The fix, and the one thing it must not touch
+
+**In manual mode, take-off altitude is relative to the aircraft's current position.** That is
+what an operator means by "take off to 10 m" — and after `SIM-47` it is the only reading that
+is safe, because the aircraft can be standing on anything.
+
+**Mission mode keeps absolute.** `citysample-gate1` asks for `takeoff_altitude_m: 30.0` and
+then flies `waypoints_enu` at `z = 30` — those are absolute ENU heights and must stay that way,
+or every scenario silently changes meaning. So the relative reading is a manual-mode behaviour,
+like `IDLE`/`HOVER`, not a change to the shared state machine.
+
+The page says which it is, rather than leaving "take-off altitude" to mean two things.
+
+---
+
+## `SIM-51` — joystick overlay on the spotlighted view
+
+**Status:** ✅ **DONE 2026-09-03.** Two sticks over the spotlighted view, toggled and
+remembered. **351 tests**, local CI tier 1 green. Screenshot: `out/sim51-webui-joystick.png`.
+
+**Measured on the stack**, driving the on-screen stick with real CDP pointer events while the
+aircraft hovered:
+
+```
+2.0 s hold at full deflection -> 10 MOVE commands   (5 Hz, as designed)
+per tick: 81.4 -> 82.6 -> 83.8   = 1.2 m            (JOY_MAX_RATE_MS / JOY_TICK_HZ = 6.0/5)
+hold-point speed 6.0 m/s                            (MPC_XY_VEL_MAX = 12 m/s)
+```
+
+So the rate is bounded by construction, not by the browser — the distinction that separates
+this from the `SIM-50` key-repeat runaway.
+
+**Two bugs found in the building, both by looking rather than by testing:**
+
+- `joy` was a `const` referenced by `setSpotlight()`, which runs during load. A `const` in its
+  temporal dead zone throws even through `typeof`, so the page would have died at load. Caught
+  before it ran.
+- The first flight put the sticks **at the bottom of the page, over the telemetry cards**:
+  `.viewport` was not a positioning context, so an absolutely-positioned overlay anchored to
+  the page instead. **Every functional test passed** — the commands it published were correct —
+  while the UI was visibly wrong. Fixed, and a test now asserts `.viewport` is positioned.
+
+---
+
+**Amended 2026-09-03**, from the owner: *"can we have the step size to also limit the joystick
+speed"*. The slider now means one thing for both inputs — **metres per press** for the D-pad,
+**metres per second** for a fully deflected stick — instead of the sticks carrying a separate
+fixed rate. Its range was also raised 5 → 10 m, because it stopped short of the node's own
+20 m step cap and left range no control could reach.
+
+**The slider is not the last word, and cannot be.** 20 m per tick at 5 Hz is 100 m/s of
+commanded target movement against an aircraft capped at `MPC_XY_VEL_MAX` = 12 m/s — the
+`SIM-50` runaway with a different input device. So the stick rate is `min(slider, 8 m/s)`, and
+the label says `(stick capped 8.0)` when that bites rather than silently disagreeing with the
+number the operator set.
+
+*(Asked for by the owner: "can we have a toggle button that add joystick overlay on top of the
+spotlighted video")*
+
+Two sticks drawn over whichever camera is spotlighted, in the transmitter layout an operator
+already has in their hands — **left stick: altitude and yaw; right stick: forward/back and
+left/right**, body frame, matching the keys.
+
+### The design problem, and it is the interesting part
+
+**A joystick is continuous and `/mission/command` is discrete.** `MOVE` carries a delta; there
+is no velocity setpoint in this interface. So a held stick has to emit repeated nudges — which
+is *exactly* the shape of the bug `SIM-50` just fixed, where browser key auto-repeat fired
+**10 commands/second** and the hold point ran away from an aircraft that could not track it.
+
+So the emit rate is **bounded by construction rather than by whatever the browser does**:
+
+- a fixed **5 Hz** tick while a stick is held, not an event-driven repeat;
+- each tick moves the hold point by `deflection x JOY_MAX_RATE / tick_hz`, so at full
+  deflection the hold point travels **6 m/s** — half `MPC_XY_VEL_MAX` (12 m/s), which is what
+  keeps the target trackable instead of running away;
+- a **15% deadzone**, so a resting finger does not drift the aircraft.
+
+The node's own bounds still apply underneath: every tick is a normal `MOVE`, so `step_max_m`,
+the radius and the altitude band all clamp it, and a clamp raises the same banner.
+
+### The rest
+
+- **Toggle**, remembered in `localStorage` like the spotlight, and greyed out unless the
+  aircraft is in `HOVER` — the same rule the D-pad already follows.
+- **Pointer events**, so it works with a mouse and with touch. `touch-action: none` on the
+  sticks, or a drag scrolls the page instead of flying.
+- **The overlay follows the spotlight.** It is built once and moved into whichever figure is
+  promoted — it is a plain div, not a stream, so moving it costs nothing. Duplicating it into
+  all three figures would have been three copies to keep in step.
+
+---
+
+## `SIM-50` — the leash was too short, and it was hiding a real bug
+
+**Status:** ✅ **DONE 2026-09-03.** `ev.repeat` guard, survey-size defaults, limits readable and
+changeable on the page, a notice on a clamped move. From the owner using it: *"why can't I move forward
+anymore from that position"*, then *"why is the limit necessary"*.
+
+**The fence was doing real work, but not the work it claimed.** `SIM-47` bounded hand-flown
+movement with a per-step cap, a 50 m radius around the take-off point and an altitude band,
+justified as *"an unbounded delta from a browser is how an aircraft flies into a building nobody
+could see"*. Two things are wrong with that:
+
+1. **On a simulator, flying into a building is the FINDING, not damage.** It is what the tool
+   exists to discover. What actually keeps this safe is the SITL interlock (there is no real
+   aircraft behind the page) and the publish allowlist (the browser cannot reach `/fmu/in/*`).
+   The geometric fence is not load-bearing for safety, and 50 m barely leaves the plaza on the
+   world this was built to survey. The gate scenario translates 10 m, so nothing in testing ever
+   touched it; the owner hit it within minutes of real use.
+2. **There IS a runaway path, and the fence was papering over it.** Measured from the owner's
+   own session: **10.0 commands/sec**, sustained. That is the browser's key auto-repeat — the
+   keydown handler has no `ev.repeat` guard. At 2 m per command the hold point moves 20 m/s
+   while `MPC_XY_VEL_MAX` is 12 m/s, so the target runs away and the aircraft chases it flat out
+   for as long as the key is held. The cause is the page, and a geofence is the wrong place to
+   fix it.
+
+### What changes
+
+- **`ev.repeat` guard** on the key handler. This is the actual defect.
+- **Defaults raised to survey size**: radius 50 → **500 m**, ceiling 60 → **120 m** (matching
+  what the take-off box already allows), step 5 → **20 m**.
+- **The limits become readable and adjustable from the page**, which is the honest framing: they
+  are ergonomic bounds, not a safety boundary, and pretending otherwise is what made them
+  untouchable. Published on `/mission/limits`, changed by a new `COMMAND_LIMITS`.
+- **The fence announces itself** — a distance-from-home readout so it is visible *before* it
+  bites, and a banner when a clamp fires. Today it slides silently along the circle and the only
+  clue is a red line in the log.
+
+### Two constraints kept
+
+**The publish allowlist stays at exactly one topic.** `COMMAND_LIMITS` is a variant of
+`MissionCommand`, not a second writable topic, so the property `SIM-45` established — the
+browser can write one name and no other — is unchanged and its test still passes.
+
+**Launch parameters remain the absolute ceiling.** The page may tighten freely and loosen only
+up to whatever `move_*_max` the node was launched with. So policy is still set where it is
+recorded, and the page adjusts inside it. A runtime value that could exceed its own launch
+parameter would make the parameter meaningless.
+
+---
+
 ## `SIM-49` — a spotlight for the camera views
 
 **Status:** ✅ **DONE 2026-09-02.** One large, two stacked beside it; click or 1/2/3 to

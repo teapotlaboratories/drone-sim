@@ -1,0 +1,264 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Worklog — The Ground Station in Use</title>
+<style>
+/* ==========================================================================
+   CANONICAL WORKLOG DESIGN SOURCE.
+   Copy this <style> block verbatim into every later worklog render so the set
+   does not drift. To change the design, edit it here first, then re-embed.
+
+   Matches docs/reference/*.html, with one deliberate divergence: NO external
+   font <link>. Worklog renders must be strictly self-contained (no external
+   css/js/fonts/images), so local font stacks replace Oswald / Public Sans /
+   IBM Plex Mono. Everything else — variables, layout, three-theme toggle — is
+   the same design system.
+   ========================================================================== */
+:root{
+  --paper:#E6E7E1; --panel:#EFEFEA; --panel2:#DCDDD5; --ink:#161A18; --ink2:#4A514C;
+  --rule:#C4C6BC; --chrome:#178C97; --chrome-ink:#0E5C64;
+  --air:#1584B5; --ground:#C8892B; --space:#6B4C93; --ok:#3F7A34; --stop:#A3341F;
+  --thead:#1B211E; --thead-ink:#E6E7E1; --code-bg:#1B211E; --code-ink:#D8DCD4;
+  --scan:rgba(22,26,24,.030);
+}
+[data-theme="dark"]{
+  --paper:#111512; --panel:#171C19; --panel2:#1E2421; --ink:#E4E7E0; --ink2:#9AA39C;
+  --rule:#2C332E; --chrome:#2FB3BE; --chrome-ink:#7FD8DF;
+  --air:#3BA5D4; --ground:#E0A643; --space:#9A79C4; --ok:#5FA351; --stop:#D25638;
+  --thead:#0B0E0C; --thead-ink:#D8DCD4; --code-bg:#0B0E0C; --code-ink:#CFD6CD;
+  --scan:rgba(255,255,255,.020);
+}
+[data-theme="eink"]{
+  --paper:#DCDBD5; --panel:#E5E4DE; --panel2:#CECDC7; --ink:#17170F; --ink2:#54544B;
+  --rule:#A8A79E; --chrome:#3C6B6D; --chrome-ink:#2A5153;
+  --air:#4A6C86; --ground:#877142; --space:#63566F; --ok:#4C6944; --stop:#8A4231;
+  --thead:#17170F; --thead-ink:#DCDBD5; --code-bg:#22221B; --code-ink:#CECDC7;
+  --scan:rgba(23,23,15,.022);
+}
+[data-theme="eink"] body{transition:none}
+[data-theme="eink"] *{transition:none!important}
+[data-theme="eink"] .pill{border-width:1.5px}
+[data-theme="eink"] thead th{letter-spacing:.10em}
+
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{
+  margin:0; background:var(--paper); color:var(--ink);
+  font-family:"Public Sans","Helvetica Neue",Helvetica,Arial,system-ui,sans-serif;
+  font-size:15.5px; line-height:1.6;
+  background-image:repeating-linear-gradient(180deg,var(--scan) 0 1px,transparent 1px 4px);
+  transition:background-color .25s ease,color .25s ease;
+}
+.wrap{max-width:1180px;margin:0 auto;padding:0 24px 96px}
+h1,h2,h3,h4,.disp{font-family:"Oswald","Arial Narrow",Impact,sans-serif;font-weight:500;letter-spacing:.01em;text-transform:uppercase;line-height:1.12;margin:0}
+code,pre,.mono,.tag{font-family:"IBM Plex Mono",ui-monospace,"SFMono-Regular",Menlo,Consolas,monospace}
+
+/* masthead */
+.mast{border-bottom:3px solid var(--ink);padding:26px 0 14px;margin-bottom:8px;position:relative}
+.mast .eyebrow{font-family:"IBM Plex Mono",ui-monospace,monospace;font-size:11px;letter-spacing:.22em;text-transform:uppercase;color:var(--chrome-ink)}
+[data-theme="dark"] .mast .eyebrow{color:var(--chrome)}
+.mast h1{font-size:clamp(30px,5.4vw,58px);margin:6px 0 8px}
+.mast .sub{font-size:15px;color:var(--ink2);max-width:70ch}
+.mastmeta{display:flex;flex-wrap:wrap;gap:18px;margin-top:14px;font-family:"IBM Plex Mono",ui-monospace,monospace;font-size:11px;letter-spacing:.10em;text-transform:uppercase;color:var(--ink2)}
+.mastmeta b{color:var(--ink);font-weight:600}
+
+/* topbar */
+.topbar{position:sticky;top:0;z-index:60;background:var(--paper);border-bottom:1px solid var(--rule);
+  display:flex;align-items:center;gap:16px;padding:8px 24px;font-family:"IBM Plex Mono",ui-monospace,monospace;font-size:11px;letter-spacing:.14em;text-transform:uppercase}
+.topbar .brand{color:var(--chrome);font-weight:600}
+.topbar nav{display:flex;gap:14px;flex-wrap:wrap;margin-left:auto}
+.topbar nav a{color:var(--ink2);text-decoration:none;border-bottom:1px solid transparent;padding-bottom:2px}
+.topbar nav a:hover,.topbar nav a:focus-visible{color:var(--chrome);border-bottom-color:var(--chrome)}
+.tgl{border:1px solid var(--rule);background:var(--panel);color:var(--ink);cursor:pointer;
+  font-family:"IBM Plex Mono",ui-monospace,monospace;font-size:10px;letter-spacing:.16em;text-transform:uppercase;
+  padding:6px 12px;display:inline-flex;align-items:center;gap:8px}
+.tgl:hover{border-color:var(--chrome);color:var(--chrome)}
+.tgl:focus-visible{outline:2px solid var(--chrome);outline-offset:2px}
+.tgl .dot{width:8px;height:8px;background:var(--chrome);display:inline-block}
+
+/* sections */
+section{padding-top:52px}
+.secnum{font-family:"IBM Plex Mono",ui-monospace,monospace;font-size:11px;letter-spacing:.2em;color:var(--chrome);display:block;margin-bottom:6px}
+h2{font-size:clamp(22px,3.2vw,32px);border-bottom:2px solid var(--ink);padding-bottom:8px;margin-bottom:18px}
+h3{font-size:19px;margin:26px 0 10px;color:var(--ink)}
+h4{font-size:14px;letter-spacing:.10em;margin:18px 0 8px;color:var(--ink2)}
+p{margin:0 0 14px}
+a{color:var(--chrome-ink)} [data-theme="dark"] a{color:var(--chrome)}
+
+/* panels */
+.panel{background:var(--panel);border:1px solid var(--rule);padding:20px 22px;margin:18px 0}
+.callout{border-left:5px solid var(--chrome);background:var(--panel);padding:16px 20px;margin:18px 0}
+.callout.stop{border-left-color:var(--stop)}
+.callout.ok{border-left-color:var(--ok)}
+.callout.warn{border-left-color:var(--ground)}
+.callout .lbl{font-family:"IBM Plex Mono",ui-monospace,monospace;font-size:10px;letter-spacing:.2em;text-transform:uppercase;color:var(--ink2);display:block;margin-bottom:6px}
+.grid{display:grid;gap:16px}
+.g2{grid-template-columns:repeat(auto-fit,minmax(320px,1fr))}
+.g3{grid-template-columns:repeat(auto-fit,minmax(240px,1fr))}
+
+/* stat tiles */
+.stat{border:1px solid var(--rule);border-top:5px solid var(--chrome);background:var(--panel);padding:14px 16px}
+.stat.ok{border-top-color:var(--ok)} .stat.stop{border-top-color:var(--stop)} .stat.warn{border-top-color:var(--ground)}
+.stat .k{font-family:"IBM Plex Mono",ui-monospace,monospace;font-size:10px;letter-spacing:.18em;text-transform:uppercase;color:var(--ink2)}
+.stat .v{font-family:"Oswald","Arial Narrow",sans-serif;font-size:26px;line-height:1.15;margin:4px 0 2px}
+.stat .n{font-size:12.5px;color:var(--ink2)}
+
+/* tables */
+.tw{overflow-x:auto;margin:18px 0;border:1px solid var(--rule)}
+table{border-collapse:collapse;width:100%;font-size:13.5px;background:var(--panel)}
+thead th{background:var(--thead);color:var(--thead-ink);font-family:"Oswald","Arial Narrow",sans-serif;font-weight:400;
+  text-transform:uppercase;letter-spacing:.08em;font-size:12px;text-align:left;padding:10px 12px;white-space:nowrap}
+td,tbody th{border-top:1px solid var(--rule);padding:9px 12px;vertical-align:top;text-align:left}
+tbody th{font-weight:600;font-family:"Public Sans",Helvetica,Arial,sans-serif}
+tbody tr:nth-child(even){background:var(--panel2)}
+td.mono,th.mono{font-family:"IBM Plex Mono",ui-monospace,monospace;font-size:12.5px}
+
+/* pills */
+.pill{display:inline-block;font-family:"IBM Plex Mono",ui-monospace,monospace;font-size:10px;letter-spacing:.1em;
+  text-transform:uppercase;padding:2px 7px;border:1px solid currentColor;white-space:nowrap}
+.p-ok{color:var(--ok)} .p-stop{color:var(--stop)} .p-warn{color:var(--ground)}
+.p-air{color:var(--air)} .p-space{color:var(--space)} .p-chrome{color:var(--chrome)}
+
+/* code */
+pre{background:var(--code-bg);color:var(--code-ink);padding:16px 18px;overflow-x:auto;font-size:12.5px;line-height:1.65;border:1px solid var(--rule);margin:14px 0}
+pre .c{color:#7E8C82}
+pre b{color:#8FD3DA;font-weight:400}
+p code,li code,td code{background:var(--panel2);padding:1px 5px;font-size:12.5px;border:1px solid var(--rule)}
+
+/* figure */
+figure{margin:22px 0;border:1px solid var(--rule);background:var(--panel);padding:16px}
+figure svg{display:block;width:100%;height:auto}
+figcaption{font-family:"IBM Plex Mono",ui-monospace,monospace;font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:var(--ink2);margin-top:12px;border-top:1px solid var(--rule);padding-top:8px}
+.svg-ink{fill:var(--ink)} .svg-ink2{fill:var(--ink2)}
+.n-box{fill:var(--panel2);stroke:var(--rule)}
+.n-done{fill:var(--panel2);stroke:var(--ok);stroke-width:2}
+.n-a{fill:var(--panel2);stroke:var(--ground);stroke-width:2}
+.n-v{fill:var(--panel2);stroke:var(--chrome);stroke-width:2}
+.n-b{fill:var(--panel2);stroke:var(--stop);stroke-width:2;stroke-dasharray:4 3}
+.e{stroke:var(--ink2);stroke-width:1.4;fill:none}
+.e-b{stroke:var(--stop);stroke-width:1.4;fill:none;stroke-dasharray:4 3}
+.nid{font-family:"IBM Plex Mono",ui-monospace,monospace;font-size:12px;font-weight:600;fill:var(--ink)}
+.nlb{font-family:"Public Sans",Helvetica,Arial,sans-serif;font-size:9.5px;fill:var(--ink2)}
+.axl{font-family:"IBM Plex Mono",ui-monospace,monospace;font-size:11px;fill:var(--ink2)}
+
+/* toc */
+.toc{border:1px solid var(--rule);background:var(--panel);padding:16px 20px;margin:22px 0}
+.toc .lbl{font-family:"IBM Plex Mono",ui-monospace,monospace;font-size:10px;letter-spacing:.2em;text-transform:uppercase;color:var(--ink2);display:block;margin-bottom:8px}
+.toc ol{margin:0;padding-left:20px;columns:2;column-gap:32px}
+.toc li{margin-bottom:4px}
+
+/* lists */
+ul,ol{margin:0 0 14px;padding-left:20px}
+li{margin-bottom:6px}
+ul.tight li{margin-bottom:3px}
+
+footer{margin-top:70px;border-top:3px solid var(--ink);padding-top:16px;font-family:"IBM Plex Mono",ui-monospace,monospace;font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:var(--ink2);display:flex;justify-content:space-between;flex-wrap:wrap;gap:12px}
+
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}html{scroll-behavior:auto}}
+@media (max-width:640px){.topbar nav{display:none}.wrap{padding:0 16px 64px}.toc ol{columns:1}}
+</style>
+</head>
+<body>
+<div class="topbar">
+  <span class="brand">Worklog &middot; 2026-12-20 &middot; SIM-50 to SIM-57</span>
+  <nav><a href="#leash">The leash</a><a href="#takeoff">Take-off</a><a href="#bounce">The bounce</a><a href="#rates">Rates</a><a href="#video">30 Hz</a><a href="#six">Six views</a><a href="index.html">Index</a></nav>
+  <button class="tgl" id="themeBtn" aria-label="Switch colour theme"><span class="dot"></span><span id="themeLbl">Dark</span></button>
+</div>
+<div class="wrap">
+<header class="mast">
+  <span class="eyebrow">Worklog &middot; written 2026-12-20 &middot; work done 2026-09-02/03</span>
+  <h1>The Ground Station<br>in Use</h1>
+  <p class="sub">Every ticket here started from something the owner said while flying the SIM-45/46 page. None came from a plan. This log was written after the fact, gathering what <code>docs/todo.md</code> recorded at the time; it was not kept live, and says so.</p>
+  <div class="mastmeta"><span>Tickets <b>SIM-50 &ndash; 57</b></span><span>Chase camera <b>10 &rarr; 30 Hz</b></span><span>CitySample frame <b>84 &rarr; 54 ms</b></span><span>Tests <b>374</b></span></div>
+</header>
+
+<div class="grid g3">
+<div class="stat stop"><div class="k">Runaway, found by use</div><div class="v">10 cmd/s</div><div class="n">key auto-repeat moved the target at 20 m/s, past the 12 m/s limit</div></div>
+<div class="stat ok"><div class="k">Chase camera</div><div class="v">30 Hz &middot; 5 Mbit/s</div><div class="n">three times the rate for half the bandwidth</div></div>
+<div class="stat warn"><div class="k">Views per frame</div><div class="v">6 &rarr; 2</div><div class="n">three of them were the GPU-LiDAR, two discarded</div></div>
+</div>
+
+<h2 id="leash"><span class="secnum">01</span> SIM-50 &mdash; the leash was too short, and it hid a real bug</h2>
+<p><em>&ldquo;Why can&rsquo;t I move forward anymore from that position?&rdquo;</em> The 50 m fence stopped the aircraft barely outside the plaza CitySample spawns in. It was never what kept the page safe: the SITL interlock and the rosbridge publish allowlist do that.</p>
+<div class="note stop"><span class="lbl">The defect was in the page</span>
+<p>The owner&rsquo;s session measured <strong>10.0 commands per second</strong>: browser key auto-repeat, with no <code>ev.repeat</code> guard. At a 2 m step the target moved at 20 m/s while <code>MPC_XY_VEL_MAX</code> is 12 m/s, so the aircraft chased a point it could never catch. Fixed with the guard; defaults raised to 500 m radius and a 2&ndash;120 m band; limits shown and editable on the page; a notice when a move is clamped.</p></div>
+<p><strong>SIM-51</strong> added joysticks over the spotlighted view. A JavaScript temporal dead zone killed the page twice (a top-level <code>const</code> read before its line aborts the whole script), and the sticks rendered at the bottom of the page while every functional test passed, because <code>.viewport</code> was not a positioning context. Only looking at it found that.</p>
+
+<h2 id="takeoff"><span class="secnum">02</span> SIM-53 &mdash; take-off is relative to the aircraft</h2>
+<p><em>&ldquo;I can&rsquo;t take off.&rdquo;</em> The aircraft stood on a roof at <code>z = &minus;18.58</code>. &ldquo;Take off to 10 m&rdquo; was absolute, so it commanded an <strong>8.6 m descent into the roof</strong>. PX4 armed, never climbed, and auto-disarmed with no error anywhere. Manual take-off is now current altitude plus the requested height; mission mode stays absolute, because scenario waypoints are absolute heights.</p>
+
+<h2 id="bounce"><span class="secnum">03</span> SIM-54 &mdash; one dead process bounced a whole component</h2>
+<p><em>&ldquo;Depth camera is missing now.&rdquo;</em> <code>depth_view</code> had never reached the SIGINT list: a <code>.replace()</code> without an assertion silently did nothing, so it only ever died by SIGKILL. <code>exit code -9</code> was first read as an out-of-memory kill; <code>memory.events</code> said <code>oom 0</code>. A <code>pkill -f chase_camera</code> pattern would also have signalled the XRCE agent&rsquo;s supervisor. Process patterns are now exact, with a test.</p>
+
+<h2 id="rates"><span class="secnum">04</span> SIM-55 &mdash; &ldquo;is it laggy&rdquo; answered by looking</h2>
+<p>Simulation ran at <strong>1.000&times; real time</strong>. The ~1.4 s frame age was a <strong>fixed</strong> clock-epoch offset (drift &minus;0.009 s over 22 s), not latency. The lag was frame rate. A new <code>sim_stats</code> node publishes <code>/sim/rates</code>, and each pane now shows its own source rate.</p>
+
+<h2 id="video"><span class="secnum">05</span> SIM-56 &mdash; 30 Hz, and the encoders that did nothing</h2>
+<div class="tw"><table>
+<thead><tr><th>Finding</th><th>Evidence</th></tr></thead>
+<tbody>
+<tr><td>H.264, VP8 and VP9 streamers produce nothing</td><td>zero bytes even from a real raw topic; server aborts on <code>Broken pipe</code> when a client leaves</td></tr>
+<tr><td>Transcoding could never reach 30 FPS</td><td>republishing 1080p to raw sustained <strong>8.2 Hz of a 30 Hz source</strong></td></tr>
+<tr><td><code>width</code>/<code>height</code> cropped instead of scaling</td><td><code>-video_size</code> before <code>-i</code> is the capture region; a &ldquo;smaller&rdquo; capture ran slower, 17.6 vs 30.0 fps</td></tr>
+<tr><td>The rate meter was the slow thing</td><td>read 18&ndash;19 Hz for a 29.99 Hz topic until <code>raw=True</code> skipped JPEG deserialisation</td></tr>
+<tr><td>Result</td><td>chase <strong>30 Hz at 5.03 Mbit/s</strong>, was 10 Hz at 9.83 Mbit/s</td></tr>
+</tbody></table></div>
+
+<h2 id="six"><span class="secnum">06</span> SIM-57 &mdash; the scene was rendered six times a frame</h2>
+<p><em>&ldquo;A game can easily run 60 FPS on this machine.&rdquo;</em> The first diagnosis blamed the game thread at 99.5% CPU. Unreal&rsquo;s own <code>stat unit</code> showed Game 18.5 ms of a 116 ms frame: the 99.5% was spin-waiting on the renderer. The owner&rsquo;s pushback is what moved the measurement inside the engine, where <code>stat scenerendering</code> showed <strong>InitViews CallCount 6</strong>.</p>
+
+<figure>
+<svg viewBox="0 0 980 250" role="img" aria-labelledby="ftitle">
+  <title id="ftitle">Frame time at the same CitySample view: LiDAR on 83.93 ms; LiDAR off 54.13 ms; ForceUpdate off with perception 58.05 ms; shipped with perception 59.80 ms.</title>
+  <line x1="250" y1="20" x2="250" y2="210" stroke="var(--rule)"/>
+  <line x1="487" y1="20" x2="487" y2="210" stroke="var(--rule)"/>
+  <line x1="725" y1="20" x2="725" y2="210" stroke="var(--rule)"/>
+  <text class="axl" x="250" y="232" text-anchor="middle">0</text>
+  <text class="axl" x="487" y="232" text-anchor="middle">40</text>
+  <text class="axl" x="725" y="232" text-anchor="middle">80 ms</text>
+  <text class="nid" x="20" y="48">A &middot; LiDAR on</text>
+  <rect x="250" y="30" width="498" height="26" fill="var(--stop)"/>
+  <text class="nlb" x="756" y="48">83.93</text>
+  <text class="nid" x="20" y="96">B &middot; LiDAR off</text>
+  <rect x="250" y="78" width="321" height="26" fill="var(--ok)"/>
+  <text class="nlb" x="579" y="96">54.13</text>
+  <text class="nid" x="20" y="144">C &middot; ForceUpdate off</text>
+  <rect x="250" y="126" width="345" height="26" fill="var(--ink2)"/>
+  <text class="nlb" x="603" y="144">58.05</text>
+  <text class="nid" x="20" y="192">D &middot; shipped</text>
+  <rect x="250" y="174" width="355" height="26" fill="var(--ok)"/>
+  <text class="nlb" x="613" y="192">59.80</text>
+</svg>
+<figcaption>A and B without the perception graph; C and D with it. Same spawn, same view, Unreal&rsquo;s <code>stat unit</code>.</figcaption>
+</figure>
+
+<p>Three of the six views were GPU-LiDAR captures (<code>LidarCamera.cpp:350-352</code>), and two of those three are discarded: <code>GroundTruth</code> and <code>GenerateIntensity</code> gate the data, not the render. Its guard fires 595&times; over threshold, so it cannot be turned down, only off. Disabled in <code>sim/ue5/settings.json</code> at the owner&rsquo;s direction, not by a new flag; <code>citysample-gate1</code> dropped <code>lidar</code>, and <code>tests/test_sensor_config.py</code> keeps scenarios and settings in step.</p>
+<div class="note ok"><span class="lbl">ForceUpdate stays on</span>
+<p>C against D is about 3%, inside the noise. With perception polling the camera every frame, forcing the capture costs nothing extra, and it keeps the cleaner image.</p></div>
+<div class="note stop"><span class="lbl">A methodology miss</span>
+<p>The first attempt measured Blocks, because <code>sim_up.sh</code> defaults to it without <code>--world</code>. The tell was the frame JPEG at 51 KB where a streamed city is ~125 KB. Caught before a number was reported.</p></div>
+<p>Still open: the frame is render-thread bound, from an editor build against uncooked content.</p>
+
+<footer>
+  <span>Worklog &middot; 2026-12-20 &middot; SIM-50 to SIM-57</span>
+  <span>374 tests &middot; teardown verified after every run</span>
+  <span><a href="index.html">Index</a></span>
+</footer>
+</div>
+<script>
+(function(){
+  var root=document.documentElement,btn=document.getElementById('themeBtn'),
+      lbl=document.getElementById('themeLbl'),order=['light','dark','eink'],
+      names={light:'Light',dark:'Dark',eink:'E-ink'};
+  function set(t){root.setAttribute('data-theme',t);
+    var n=order[(order.indexOf(t)+1)%order.length];lbl.textContent=names[n];
+    btn.setAttribute('title','Current: '+names[t]+' — switch to '+names[n]);}
+  set(window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light');
+  btn.addEventListener('click',function(){
+    set(order[(order.indexOf(root.getAttribute('data-theme'))+1)%order.length]);});
+})();
+</script>
+</body>
+</html>

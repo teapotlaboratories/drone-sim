@@ -1205,7 +1205,7 @@ docker run -d --name sim-ros2 "${ROS2_NS[@]}" ${DS_ENV[@]+"${DS_ENV[@]}"} \
     rm -f /ros2_ws/.build-ok
     mkdir -p /ros2_ws/src
     # A failed copy used to be indistinguishable from a healthy start. Fail loudly.
-    for p in interfaces control bringup chase_camera depth_view; do
+    for p in interfaces control bringup chase_camera depth_view sim_stats; do
       rm -rf "/ros2_ws/src/$p"
       cp -r "/ros2_ws_src/src/$p" "/ros2_ws/src/$p" \
         || { echo "ros2: FATAL - could not copy $p from /ros2_ws_src"; exit 1; }

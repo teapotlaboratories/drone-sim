@@ -44,6 +44,7 @@ TAKEOFF_ALT=${TAKEOFF_ALT:-10.0}
 LOG=/tmp/webui.log            # in sim-webui
 CHASE_LOG=/tmp/webui-chase.log  # in sim-ros2
 DEPTH_LOG=/tmp/webui-depth.log  # in sim-ros2
+STATS_LOG=/tmp/webui-stats.log  # in sim-ros2
 # The colour ramp for the depth pane. FIXED, not auto-scaled: a colour has to mean the
 # same distance in every frame or two frames cannot be compared.            (SIM-48)
 DEPTH_NEAR_M=${DEPTH_NEAR_M:-0.5}
@@ -112,7 +113,7 @@ node_up() {  # node_up(/node_name)
   rexec "ros2 node list 2>/dev/null" | grep -qx "$1"
 }
 
-# For the ONE thing here that is not a ROS node -- the static page server. `http.server`
+# For the ONE thing here that is not a ROS node -- the static page server. `webui.serve`
 # appears nowhere in the entrypoint text, and this is checked against that text deliberately
 # by tests/test_web_ui_probes.py so the trap above cannot come back by a different route.
 proc_up() {  # proc_up(pattern) -- on the COMPANION
@@ -137,7 +138,16 @@ _proc_up_in() {  # _proc_up_in(container, pattern)
 cmd_start() {
   need_stack
 
-  gproc_up "webui.launch.py" && die "the web interface is already running -- ./scripts/web_ui.sh stop"
+  # IDEMPOTENT, PER COMPONENT. This used to `die` if the ground-station launch was running, so
+  # a single dead node -- depth_view, say -- could only be fixed by bouncing the whole
+  # interface. Bad on its own, and worse here: the full bounce is what killed depth_view in the
+  # first place. The companion-side nodes below already skipped-and-continued; this was the odd
+  # one out.
+  local skip_gcs=""
+  if gproc_up "webui.launch.py"; then
+    warn "the ground station is already running -- leaving rosbridge, video and the page alone"
+    skip_gcs=1
+  fi
 
   local addr; addr=$(bind_address)
   log "bind address: $addr  (stack network mode: $(docker inspect -f '{{.HostConfig.NetworkMode}}' "$SIM"))"
@@ -147,7 +157,7 @@ cmd_start() {
   # start -- so nothing below is trusted until the readiness check further down. That lesson
   # is already written into run_scenario.py twice.
   # THE GROUND STATION, in its own container.
-  docker exec -d "$GCS" bash -lc "
+  [ -n "$skip_gcs" ] || docker exec -d "$GCS" bash -lc "
     ros2 launch webui webui.launch.py \
       bind_address:=$addr \
       page_port:=$PAGE_PORT rosbridge_port:=$BRIDGE_PORT video_port:=$VIDEO_PORT > $LOG 2>&1"
@@ -173,6 +183,15 @@ cmd_start() {
     docker exec -d "$ROS" bash -lc "
       ros2 launch depth_view depth_view.launch.py \
         near_m:=$DEPTH_NEAR_M far_m:=$DEPTH_FAR_M > $DEPTH_LOG 2>&1"
+  fi
+
+  # RATES, so "is it laggy" is answerable by looking rather than by four measurements.
+  # Read-only: it counts the compressed camera topics and compares /clock to wall time.
+  if node_up "/sim_stats"; then
+    warn "sim_stats is already running -- leaving it alone"
+  else
+    docker exec -d "$ROS" bash -lc "
+      ros2 launch sim_stats sim_stats.launch.py > $STATS_LOG 2>&1"
   fi
 
   # --- the controller, in manual mode ------------------------------------------------
@@ -217,12 +236,12 @@ cmd_status() {
     if node_up "$node"; then printf '    %-14s \033[32mup\033[0m\n' "$name"
     else                     printf '    %-14s \033[31mdown\033[0m\n' "$name"; fi
   done
-  if gproc_up "http.server"; then printf '    %-14s \033[32mup\033[0m\n' "page server"
+  if gproc_up "webui.serve"; then printf '    %-14s \033[32mup\033[0m\n' "page server"
   else                            printf '    %-14s \033[31mdown\033[0m\n' "page server"; fi
 
   printf '  \033[1m%s\033[0m  (companion computer)\n' "$ROS"
   for pair in "/offboard_control:controller" "/chase_camera:chase camera" \
-              "/depth_view:depth view"; do
+              "/depth_view:depth view" "/sim_stats:rates"; do
     local node=${pair%%:*} name=${pair#*:}
     if node_up "$node"; then printf '    %-14s \033[32mup\033[0m\n' "$name"
     else                     printf '    %-14s \033[31mdown\033[0m\n' "$name"; fi
@@ -273,7 +292,7 @@ cmd_stop() {
   # to terminate the ffmpeg it spawned. Measured: SIGTERM left both chase_camera and its
   # x11grab alive long enough to need a SIGKILL escalation, and an orphaned grabber holds the
   # renderer's X connection so the NEXT start finds the display already taken.
-  for pat in webui.launch.py rosbridge_websocket web_video_server "http.server"; do
+  for pat in webui.launch.py rosbridge_websocket web_video_server "webui.serve"; do
     docker exec "$GCS" pkill -INT -f "$pat" >/dev/null 2>&1 || true
   done
   # NOT the bare string `chase_camera`. SIM-46 added it to sim_up.sh's sim-ros2 entrypoint
@@ -284,7 +303,14 @@ cmd_stop() {
   #
   # These two patterns appear on the node's own command line and nowhere in sim_up.sh, which
   # tests/test_web_ui_probes.py asserts.
-  for pat in "chase_camera.launch.py" "lib/chase_camera/chase_camera"; do
+  # EVERY companion-side node this script starts. depth_view and sim_stats were missing here
+  # -- an earlier edit tried to add them and silently matched nothing -- so `stop` never sent
+  # them SIGINT at all and they only ever died via the SIGKILL escalation below. That is the
+  # `exit code -9` in depth_view's log, which reads exactly like an OOM kill and is not one.
+  # tests/test_web_ui_probes.py now asserts this list against what cmd_start launches.
+  for pat in "chase_camera.launch.py" "lib/chase_camera/chase_camera" \
+             "depth_view.launch.py" "lib/depth_view/depth_view" \
+             "sim_stats.launch.py" "lib/sim_stats/sim_stats"; do
     docker exec "$ROS" pkill -INT -f "$pat" >/dev/null 2>&1 || true
   done
   # WAIT FOR THE GRAPH TO AGREE, rather than printing a verdict discovery has not caught up
@@ -293,8 +319,14 @@ cmd_stop() {
   # that says it failed when it succeeded is only marginally better than the reverse.
   local settled=0
   for _ in $(seq 1 20); do
+    # EVERY node this script starts must be in this list. `/depth_view` was added to start,
+    # status and the kill list by SIM-48 and NOT here, so `stop` returned while it was still
+    # visible in the graph and the next `start` saw it as already running and skipped it --
+    # leaving the depth pane dead after a restart, with a SIGKILL in its log and no
+    # explanation. tests/test_web_ui_probes.py now asserts the lists agree.
     if ! node_up "/chase_camera" && ! node_up "/web_video_server" \
-       && ! node_up "/rosbridge_websocket" && ! node_up "/offboard_control"; then
+       && ! node_up "/rosbridge_websocket" && ! node_up "/offboard_control" \
+       && ! node_up "/depth_view" && ! node_up "/sim_stats"; then
       settled=1; break
     fi
     sleep 1
@@ -307,14 +339,27 @@ cmd_stop() {
   # PATTERNS THAT CANNOT MATCH THE ENTRYPOINT TEXT. `offboard_control` is deliberately NOT
   # in this list -- see node_up above; it is checked through the graph instead, and pkill for
   # it was already sent by name.
+  # GIVE A CLEANLY EXITING PROCESS TIME TO FINISH before reaching for SIGKILL.
+  #
+  # A node leaves the ROS graph BEFORE its process has finished exiting, so the settle loop
+  # above can be satisfied while `ros2 launch` is still tearing down its children. Escalating
+  # immediately SIGKILLed something already on its way out -- which showed up as `exit code
+  # -9` in the log and sent me looking for an OOM kill that had not happened
+  # (`memory.events` reported `oom 0`).
   local survivors=""
-  for pat in webui.launch.py rosbridge_websocket web_video_server; do
-    gproc_up "$pat" && survivors="$survivors $pat"
+  for _ in $(seq 1 10); do
+    survivors=""
+    for pat in webui.launch.py rosbridge_websocket web_video_server; do
+      gproc_up "$pat" && survivors="$survivors $pat"
+    done
+    for pat in "lib/chase_camera/chase_camera" "lib/depth_view/depth_view" \
+               "lib/sim_stats/sim_stats" x11grab; do
+      proc_up "$pat" && survivors="$survivors $pat"
+    done
+    node_up "/offboard_control" && survivors="$survivors offboard_control"
+    [ -z "$survivors" ] && break
+    sleep 1
   done
-  for pat in "lib/chase_camera/chase_camera" "lib/depth_view/depth_view" x11grab; do
-    proc_up "$pat" && survivors="$survivors $pat"
-  done
-  node_up "/offboard_control" && survivors="$survivors offboard_control"
   if [ -n "$survivors" ]; then
     warn "still running after SIGINT:$survivors -- escalating to SIGKILL"
     for pat in $survivors; do

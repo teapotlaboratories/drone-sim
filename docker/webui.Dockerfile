@@ -61,6 +61,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         ros-${ROS_DISTRO}-ros-base \
         ros-${ROS_DISTRO}-rosbridge-suite \
         ros-${ROS_DISTRO}-web-video-server \
+        ros-${ROS_DISTRO}-compressed-image-transport \
         python3-colcon-common-extensions python3-colcon-mixin \
         build-essential cmake \
         ros-${ROS_DISTRO}-rosidl-default-generators \
@@ -88,6 +89,16 @@ RUN source /opt/ros/${ROS_DISTRO}/setup.bash \
     && grep -q "topics_pub_glob" \
          /opt/ros/${ROS_DISTRO}/lib/python3.12/site-packages/rosbridge_library/capabilities/publish.py \
     && grep -q "topics_pub_glob" /opt/ros/${ROS_DISTRO}/lib/rosbridge_server/rosbridge_websocket.py \
+    # WITHOUT compressed_image_transport, web_video_server's h264/vp8/vp9/mjpeg streamers
+    # produce NOTHING and say nothing about it.                                    (SIM-56)
+    #
+    # They subscribe through image_transport, and every camera on this stack publishes
+    # CompressedImage only. With just `image_transport/raw` declared, the streamer subscribes
+    # to a raw topic that has no publisher and serves zero bytes -- HTTP 200, no error, an
+    # empty pane. Only `ros_compressed`, which reads the CompressedImage topic directly,
+    # worked. Anchored so compressedDepth from a different package cannot satisfy it.
+    && ros2 run image_transport list_transports 2>/dev/null \
+         | grep -qx 'image_transport/compressed' \
     && dpkg-query -W -f='ros-base ${Version}\n' ros-${ROS_DISTRO}-ros-base > /etc/drone-sim-versions \
     && dpkg-query -W -f='rosbridge-suite ${Version}\n' ros-${ROS_DISTRO}-rosbridge-suite \
          >> /etc/drone-sim-versions \

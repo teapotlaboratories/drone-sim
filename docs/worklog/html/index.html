@@ -114,8 +114,19 @@ footer{margin-top:70px;border-top:3px solid var(--ink);padding-top:16px;font-fam
 <h2>Worklogs</h2>
 
 <div class="grid g2">
+  <a class="card" href="2026-12-20-sim50-to-57-the-ground-station-in-use.html">
+    <span class="k">2026-12-20 · SIM-50 to SIM-57 · newest</span>
+    <h3>The Ground Station in Use</h3>
+    <p>Every ticket here came from the owner flying the SIM-45/46 page, and the log was written after the fact. A 50 m fence was hiding a real runaway: browser key auto-repeat sent <strong>10 commands a second</strong>, moving the target at 20 m/s against a 12 m/s limit. Take-off from a roof commanded an 8.6 m descent into it, because the altitude was absolute. The chase camera reached <strong>30 Hz at 5 Mbit/s</strong> once a crop-not-scale bug was found, after the H.264 path turned out to produce zero bytes. Then <em>why is it 9 FPS?</em> The first answer, the game thread, was wrong; Unreal&rsquo;s own counters showed the scene drawn <strong>six times a frame</strong>, three of them by the GPU-LiDAR. Turning it off took CitySample from 84 to 54 ms per frame.</p>
+    <div class="tags">
+      <span class="pill p-stop">10 cmd/s runaway</span>
+      <span class="pill p-ok">30 Hz chase</span>
+      <span class="pill p-warn">6 views a frame</span>
+      <span class="pill p-chrome">written after the fact</span>
+    </div>
+  </a>
   <a class="card" href="2026-09-01-sim45-a-web-interface-over-ros-2.html">
-    <span class="k">2026-09-01 · SIM-45 + SIM-46 · newest</span>
+    <span class="k">2026-09-01 · SIM-45 + SIM-46</span>
     <h3>A Web Interface, Over ROS 2</h3>
     <p>Three site-survey failures in a row were about <em>where</em> the aircraft was put, each diagnosed by teleporting a disarmed vehicle and photographing it through a throwaway script. So: a browser, with take-off and land, both cameras and the telemetry the graph already carries. The owner chose <strong>rosbridge</strong> over a purpose-built narrow server — the right call by the reuse rule, and it moves the cost from <em>write a transport</em> to <em>make a deliberately general bridge obey hard stop 1</em>. Reading rosbridge 2.7.0&rsquo;s source first turned up the trap that decides it: <strong>an unset glob means no checking at all</strong>, so security is opt-in and a missing line <em>opens</em> the bridge. The chase camera became a ROS topic on the strength of a different fact — an X server&rsquo;s <strong>abstract</strong> socket is scoped to the network namespace, which every container here shares, so a node in <code>sim-ros2</code> can grab the renderer&rsquo;s screen. The same fact that once let the recorder film QGroundControl&rsquo;s map. <strong>46 tests, 7 flights</strong> — the interlock that refuses a real aircraft sits in the node that arms, not in the web layer, because <code>ros2 topic pub</code> walks straight past a transport. Then <code>SIM-46</code>, the same day: the owner asked for it to be <em>faithful to the real thing</em>, so the ground station became its own container — and the chase camera pointedly did not follow, because a real aircraft has no chase camera. Eleven defects that only running it could find, including a <code>pkill</code> pattern that would have signalled the uXRCE-DDS agent’s supervisor, and a page that percent-encoded the slashes in every camera topic while the server answered HTTP 200 and 22 bytes.</p>
     <div class="tags">

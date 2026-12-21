@@ -26,6 +26,13 @@ string COMMAND_HOLD = hold
 # Nudge the hold point. Accepted from STATE_HOVER only, so it is reachable only through a
 # take-off that already satisfied the SITL interlock. Uses the delta fields below. (SIM-47)
 string COMMAND_MOVE = move
+# Change the envelope. Accepted from IDLE and HOVER; uses the limit_* fields below.
+#
+# A VARIANT OF THIS MESSAGE RATHER THAN A SECOND TOPIC, deliberately. rosbridge's publish
+# allowlist is enforced per topic, and `SIM-45` established that the browser can write
+# exactly ONE name. Adding `/mission/limits` as a writable topic would have doubled that
+# surface for a convenience feature; a new command does not.                    (SIM-50)
+string COMMAND_LIMITS = limits
 string command
 
 # Metres, ENU (up positive), per conventions §3 -- the aircraft's NED never appears
@@ -52,3 +59,19 @@ float32 up_m
 
 # Radians, counter-clockwise, relative to current heading. Also clamped per step.
 float32 yaw_delta_rad
+
+# --- COMMAND_LIMITS only ---------------------------------------------------------- (SIM-50)
+#
+# The envelope the operator wants. Each is CLAMPED to the node's launch-time ceiling -- the
+# page may tighten freely and loosen only as far as the parameters allow -- and any field left
+# at 0 means "leave this one alone", so a page that only wants to change the radius does not
+# have to know the other four.
+#
+# These bounds are ERGONOMIC, not the safety boundary. What keeps this safe is the SITL
+# interlock in control/sitl_interlock.py and the one-topic publish allowlist; a geometric fence
+# on a simulator mostly stops the operator surveying the thing they came to survey. SIM-50 has
+# the reasoning.
+float32 limit_step_max_m
+float32 limit_radius_max_m
+float32 limit_alt_min_m
+float32 limit_alt_max_m

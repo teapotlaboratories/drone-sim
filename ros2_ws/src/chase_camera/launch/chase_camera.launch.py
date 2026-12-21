@@ -29,7 +29,13 @@ def generate_launch_description() -> LaunchDescription:
             "chase_display", default_value=":77",
             description="The renderer's Xvfb display. Must match sim_up.sh's DISPLAY_NUM "
                         "(default 77). :99 is QGroundControl's and would film its map."),
-        DeclareLaunchArgument("chase_fps", default_value="10.0"),
+        DeclareLaunchArgument("chase_fps", default_value="30.0"),
+        # Bandwidth knobs. The defaults are the measured 1280x720 q=12 point (5.05 Mbit/s
+        # at 30 Hz); raise chase_width/chase_height for sharpness on a local link, or raise
+        # chase_quality (a WORSE picture, ffmpeg counts up) to fit a slower one.  (SIM-56)
+        DeclareLaunchArgument("chase_quality", default_value="12"),
+        DeclareLaunchArgument("chase_width", default_value="1280"),
+        DeclareLaunchArgument("chase_height", default_value="720"),
         DeclareLaunchArgument("use_sim_time", default_value="false"),
     ]
     return LaunchDescription(args + [
@@ -39,6 +45,9 @@ def generate_launch_description() -> LaunchDescription:
             parameters=[{
                 "display": LaunchConfiguration("chase_display"),
                 "fps": ParameterValue(LaunchConfiguration("chase_fps"), value_type=float),
+                "quality": ParameterValue(LaunchConfiguration("chase_quality"), value_type=int),
+                "width": ParameterValue(LaunchConfiguration("chase_width"), value_type=int),
+                "height": ParameterValue(LaunchConfiguration("chase_height"), value_type=int),
                 "use_sim_time": ParameterValue(LaunchConfiguration("use_sim_time"),
                                                value_type=bool),
             }],
