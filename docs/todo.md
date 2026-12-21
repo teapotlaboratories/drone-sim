@@ -4435,7 +4435,11 @@ takeoff case has a different root (the two failures are 2 of 7, so the rate is l
 
 ## `SIM-61` — is the GPU-LiDAR cheap enough to turn back on?
 
-**Status:** 🔵 **OPEN, filed 2026-12-21.** From SIM-59.
+**Status:** ✅ **ANSWERED 2026-12-21 — no, it stays off.** Measured at the SIM-57 view on
+5.8-v4.0.0: frame **97 ms on vs 62 ms off** (Draw 90 vs 20 ms), the same ~+35 ms penalty as on
+3.4.1. Dropping the unread captures was not where the cost lay; the depth captures per 60° slice
+are. Lowering `RotationsPerSecond` is the lever, if a lighter LiDAR is ever wanted. Worklog
+`2026-12-21-sim60-lockstep.md`.
 
 SIM-57 turned the GPU-LiDAR off because it rendered the scene three extra times a frame, two of
 them for outputs nobody read; 84 → 54 ms per frame at the same CitySample view. Cosys-AirSim
@@ -4457,6 +4461,11 @@ mode", PX4 connects on 4560 and sets its lockstep start time, then logs
 bring-up's own pause-and-probe (`SIM-30` pauses physics, and a paused lockstep sim never steps);
 `ClockType: SteppableClock` versus what 4.0.0 expects; and which side is meant to send first.
 Done when a gate flight passes with lockstep on, and timing is shown to be repeatable.
+
+**Progress 2026-12-21 (no flights yet).** Lockstep bring-up **works on Blocks** (0 PX4 poll
+timeouts) and **on CitySample** (4 lockstep resets in the first 19 s, then steady). The SIM-59
+stall did not reproduce. Best guess: a cold-cache first run, or `simPause` sharing lockstep's
+pause flag. Next: a gate flight with lockstep on, which needs the owner's go-ahead.
 
 ---
 
