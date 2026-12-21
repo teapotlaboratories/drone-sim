@@ -64,8 +64,19 @@ copies only `build/px4_sitl_default` out of it.
 vcs import vendor < .repos          # ~1.3 GB — Cosys-AirSim at a pinned SHA, not a branch
 
 docker run --rm -v "$PWD/vendor/Cosys-AirSim:/src" drone-sim/unreal:ue5.8 \
-  bash -lc './build.sh --ue-root /home/ue4/UnrealEngine'
+  bash -lc './setup.sh --no-full-poly-car && ./build.sh --ue-root /home/ue4/UnrealEngine'
+
+# Copy the built plugin into the Blocks project -- upstream's
+# Unreal/Environments/Blocks/update_from_git.sh does this, but it runs clean.sh first, which
+# deletes Blocks/Saved and with it the crash reports patch 0006 cites. Do only its copy step:
+rsync -rl --exclude temp --delete vendor/Cosys-AirSim/Unreal/Plugins/AirSim \
+  vendor/Cosys-AirSim/Unreal/Environments/Blocks/Plugins/
 ```
+
+> **Both extra steps were invisible until SIM-59.** `setup.sh` fetches Eigen and rpclib, which
+> `build.sh` needs and will not fetch itself; and since Cosys-AirSim 5.8-v4.0.0 `build.sh` no
+> longer populates the Blocks copy of the plugin. A machine that had done both once, long ago,
+> never showed either gap -- the upgrade, building from a clean tree, did.
 
 > **`--ue-root` is mandatory, not advisory.** The engine image ships **no system clang** — the
 > compiler is the engine's bundled toolchain, so a build without it has no compatible compiler

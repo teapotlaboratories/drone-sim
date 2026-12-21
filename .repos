@@ -90,6 +90,6 @@ repositories:
   Cosys-AirSim:
     type: git
     url: https://github.com/Cosys-Lab/Cosys-AirSim.git
-    version: a552dd6cd517b8d5d26629ad88004356c3007326   # tag 5.8-v3.4.1, UE5.8
+    version: 70a0fd1fadabfa5bb51b6d815969e46d986dc2ac   # tag 5.8-v4.0.0, UE5.8 (SIM-59)
     # A SHA, never a branch: there is no `5.5` branch upstream at all, and `main` has
     # already migrated 5.5 -> 5.6dev -> 5.7pdev -> 5.8. Verified on checkout 2026-07-31.

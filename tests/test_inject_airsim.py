@@ -198,3 +198,25 @@ def test_nested_copies_are_found_too(tmp_path):
 
 def test_no_Plugins_dir_is_not_an_error(tmp_path):
     assert inj.shadowing_plugin_copies(tmp_path) == []
+
+
+# --- SIM-59: worlds may live in assets/, and vendor/ stays off limits ---------------------
+
+def test_a_world_under_assets_may_be_injected():
+    assert inj.injectable_root(REPO / "assets" / "CitySample")
+
+
+def test_vendor_and_the_rest_of_the_repo_stay_refused():
+    assert not inj.injectable_root(REPO / "vendor" / "Cosys-AirSim" / "Unreal" / "Environments" / "Blocks")
+    assert not inj.injectable_root(REPO)
+    assert not inj.injectable_root(REPO / "scripts")
+    assert not inj.injectable_root(REPO / "assets"), "assets/ itself is not a project"
+
+
+def test_a_world_outside_the_repo_is_allowed():
+    assert inj.injectable_root(Path("/var/mnt/some-drive/Developments/projects/drone-sim/MyWorld"))
+
+
+def test_assets_is_gitignored_so_injecting_there_cannot_dirty_the_tree():
+    assert "/assets/" in (REPO / ".gitignore").read_text()
+

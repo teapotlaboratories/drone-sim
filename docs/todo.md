@@ -4433,10 +4433,41 @@ takeoff case has a different root (the two failures are 2 of 7, so the rate is l
 
 ---
 
+## `SIM-60` — make PX4 lockstep work, now that Cosys-AirSim 4.0.0 really enables it
+
+**Status:** 🔵 **OPEN, filed 2026-12-21.** From SIM-59.
+
+With `LockStep: true` on 5.8-v4.0.0 the stack stalls at bring-up: AirSim logs "Enabling lockstep
+mode", PX4 connects on 4560 and sets its lockstep start time, then logs
+`simulator_mavlink poll timeout 0, 25` on every cycle -- no HIL sensor message ever arrives, so
+`/fmu/out` stays silent and no EKF origin appears. Suspects to check first, cheapest first: the
+bring-up's own pause-and-probe (`SIM-30` pauses physics, and a paused lockstep sim never steps);
+`ClockType: SteppableClock` versus what 4.0.0 expects; and which side is meant to send first.
+Done when a gate flight passes with lockstep on, and timing is shown to be repeatable.
+
+---
+
 ## `SIM-59` — upgrade Cosys-AirSim 5.8-v3.4.1 → 5.8-v4.0.0
 
-**Status:** 🟡 **IN PROGRESS, filed 2026-12-21.** Owner: *"let's continue"* after SIM-58, on the
-plan recorded in the PR 68 report: lockstep alone justifies it.
+**Status:** ✅ **DONE 2026-12-21** — pinned at 5.8-v4.0.0 (`70a0fd1f`), built from the repo and flown.
+Owner: *"let's continue"* after SIM-58, on the plan recorded in the PR 68 report.
+
+**Result.** Plugin, Blocks, CitySample and the `drone-sim/ros2` wrapper all rebuilt at the new
+SHA, and the same three checks as PR 68/69 passed on CitySample: gate seed 1 **2/2 waypoints**
+(186.5 s, split 0.38 m), a manual sortie **4/4** with a clean landing, the SIM-58 forced
+failure **8/8**. Four things it took that the survey did not predict:
+
+- **Lockstep is real now, and it stalls the stack.** AirSim logged "Enabling lockstep mode" for
+  the first time in this project; PX4 then sat on `simulator_mavlink poll timeout` and `/fmu/out`
+  never spoke. `LockStep` is now `false` in `settings.json`, which is how every earlier flight
+  actually ran. **Follow-up: make lockstep work** -- it is the reason for the upgrade, so it
+  stays open, as SIM-60.
+- **`setup.sh` and the Blocks copy were missing from the quickstart**; both now documented.
+- **`inject_airsim.py` refused `assets/CitySample`** -- its vendor/ guard covered the whole repo.
+  Narrowed to allow the gitignored `assets/` only, with tests.
+- **The first gate attempt was hit by CitySample traffic** at the spawn (chase video: a moving
+  car tipped the aircraft; PX4 "High Accelerometer Bias", take-off timeout). The re-flight of
+  the same seed passed; traffic is not deterministic.
 
 **Why.** 4.0.0 (5 Dec 2026) fixes, upstream, four things this repo has been living with:
 PX4 lockstep cleared on connect (upstream issue 129, our SIM-09 "lockstep is dead code" trap);

@@ -215,8 +215,8 @@ RUN source /opt/ros/${ROS_DISTRO}/setup.bash \
 #
 # ONLY THE FIVE SUBTREES THE BUILD READS are copied: ~52 MB of a 2.4 GB vendored tree. Copying
 # the whole thing would add gigabytes to the image and the build context for no benefit.
-ARG COSYS_TAG=5.8-v3.4.1
-ARG COSYS_SHA=a552dd6cd517b8d5d26629ad88004356c3007326
+ARG COSYS_TAG=5.8-v4.0.0
+ARG COSYS_SHA=70a0fd1fadabfa5bb51b6d815969e46d986dc2ac
 
 # CLONED, NOT COPIED FROM vendor/.                                        (review, PR 63)
 #

@@ -636,12 +636,25 @@ renderer:
       org membership. Document the credential step in docker/README.md before D-05.
   cosys_airsim:
     repo: https://github.com/Cosys-Lab/Cosys-AirSim
-    tag: 5.8-v3.4.1
-    sha: a552dd6cd517b8d5d26629ad88004356c3007326
-    # CANDIDATE, NOT YET LOCKED -- SIM-59 (2026-12-21). Pinned here BEFORE any code, per the
-    # version-lock rule. Becomes `tag`/`sha` above only once the plugin builds, the wrapper
-    # builds, and the stack flies the same three checks that verified PR 68 and PR 69.
-    upgrade_candidate:
+    tag: 5.8-v4.0.0
+    sha: 70a0fd1fadabfa5bb51b6d815969e46d986dc2ac   # LOCKED 2026-12-21, SIM-59
+    # Upgraded from 5.8-v3.4.1 (a552dd6cd517b8d5d26629ad88004356c3007326). The status, build and
+    # plugin notes BELOW the upgrade block describe that earlier pin and are kept as its record.
+    upgraded_2026_12_21:
+      from: "5.8-v3.4.1 a552dd6cd517b8d5d26629ad88004356c3007326"
+      verified: >-
+        upstream setup.sh + build.sh exit 0 in drone-sim/unreal:ue5.8 (107 s, clang 20.1.8,
+        libAirLib 4.8 MB / libMavLinkCom 1.9 MB / librpc 1.2 MB staged into the new
+        Source/ThirdParty); Blocks compiled with 0005+0006 applied (78 s, Result: Succeeded);
+        CitySample converted (plugin VersionName 4.0.0, 0006 in the compiled source);
+        drone-sim/ros2 rebuilt, clone at this SHA, 0001-0003 applied, airsim_node present.
+        Flown on CitySample: gate seed 1 2/2 waypoints (186.5 s, split 0.38 m); manual sortie
+        4/4 with a clean landing; SIM-58 forced failure 8/8.
+      lockstep: >-
+        4.0.0 makes LockStep real (upstream issue 129) and the stack STALLED with it on: PX4
+        logged simulator_mavlink poll timeouts forever and /fmu/out stayed silent. settings.json
+        now says LockStep false, which is how every earlier flight actually ran. Making lockstep
+        work is a separate follow-up.
       tag: 5.8-v4.0.0
       sha: 70a0fd1fadabfa5bb51b6d815969e46d986dc2ac   # fetched 2026-12-21, released 2026-12-05
       target_engine: UE5.8   # upstream built Linux against UE 5.8.2
