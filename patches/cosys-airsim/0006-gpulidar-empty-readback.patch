@@ -68,25 +68,30 @@ and then never passed to ReadPixels -- so segmentation is read with default flag
 That is a real upstream bug, but fixing it changes segmentation pixel values, which
 is a behaviour change and not this crash. Recorded in docs/vendor/cosys-airsim.md.
 
-PORTED TO 5.8-v4.0.0 (SIM-59, 2026-12-21). 4.0.0 moved this file to
-Source/AirSim/Private/ and reworked the sweep into fixed slices, and it now renders the
-segmentation and intensity captures only when they are enabled -- but ServiceAsyncCapture
-still discards ReadPixels' result and still sets async_capture_ready_ unconditionally, and
-ProcessCapturedBuffers (now through SampleDepthCm) still indexes the buffers by resolution_
-alone. Both hunks carry over unchanged in intent; only the anchors moved.
+PORTED TO 5.8-v4.0.0 (SIM-59, 2026-12-21), and NOT only its anchors. 4.0.0 moved this file to
+Source/AirSim/Private/ and replaced the continuous sweep with fixed slices whose bookkeeping
+(completed_hfov_, sensor_sum_rotation_angle_) UpdateAsync advances when a capture STARTS. The
+3.4.1 shape of the fix -- withhold readiness on a failed readback -- is wrong there: the slice
+is skipped, but h_cur_atan2_index_ is not, so the next good slice starts from a stale index and
+projects the dropped slice's angles through its own image (found in the PR 70 review).
+
+So a failed readback now empties the depth buffer and is still handed over, and the guard at the
+top of ProcessCapturedBuffers consumes the slice: the index moves to the slice's end, exactly as
+processing would leave it, and the partial sweep is abandoned. A revolution with a hole in it is
+dropped whole -- the same outcome the existing "Pointcloud incorrect size" check already reaches
+for any incomplete sweep -- instead of being published with misplaced points.
 
 diff --git a/Unreal/Plugins/AirSim/Source/AirSim/Private/LidarCamera.cpp b/Unreal/Plugins/AirSim/Source/AirSim/Private/LidarCamera.cpp
-index 762078a..b21159e 100755
+index 762078a..60615a8 100755
 --- a/Unreal/Plugins/AirSim/Source/AirSim/Private/LidarCamera.cpp
 +++ b/Unreal/Plugins/AirSim/Source/AirSim/Private/LidarCamera.cpp
-@@ -535,20 +535,36 @@ void ALidarCamera::ServiceAsyncCapture()
+@@ -535,19 +535,38 @@ void ALidarCamera::ServiceAsyncCapture()
  			capture_2D_intensity_->CaptureScene();
  		}
  
 +		// ReadPixels returns false and leaves the destination EMPTY when the readback does not
-+		// complete. Upstream ignores that and advertises readiness anyway, so the physics thread
-+		// is handed a zero-length TArray and indexes it: "Array index out of bounds: 42257 into an
-+		// array of size 0". A frame we could not read is a frame to drop, not to publish.
++		// complete. Upstream ignores that, so the physics thread indexed a zero-length TArray:
++		// "Array index out of bounds: 42257 into an array of size 0".
 +		const int32 expected_pixels = resolution_ * resolution_;
 +
  		FTextureRenderTarget2DResource* render_target_2D_depth = (FTextureRenderTarget2DResource*)capture_2D_depth_->TextureTarget->GetResource();
@@ -110,32 +115,38 @@ index 762078a..b21159e 100755
 +				&& async_buffer_2D_intensity_.Num() >= expected_pixels;
  		}
  
--		async_capture_ready_ = true;
 +		if (!capture_ok) {
-+			// Warning, not Verbose: this is the exact condition that used to end the process,
-+			// and the reported size IS the diagnosis -- upstream crashed on size 0.
++			// Warning, not Verbose: this is the exact condition that used to end the process.
 +			UE_LOG(LogTemp, Warning,
-+				TEXT("GPU-LiDAR readback incomplete (depth %d px, need %d), dropping frame"),
++				TEXT("GPU-LiDAR readback incomplete (depth %d px, need %d), dropping slice"),
 +				async_buffer_2D_depth_.Num(), expected_pixels);
++			// The slice is still HANDED OVER, emptied, rather than withheld. UpdateAsync has
++			// already advanced the sweep past it, so ProcessCapturedBuffers must consume its
++			// angles (see the guard there) or the next good slice starts from a stale index and
++			// projects the dropped slice's angles through the wrong image.
++			async_buffer_2D_depth_.Reset();
 +		}
-+		async_capture_ready_ = capture_ok;
+ 		async_capture_ready_ = true;
  	}
  
- 	async_capture_in_flight_ = false;
-@@ -559,6 +575,16 @@ bool ALidarCamera::ProcessCapturedBuffers(float sensor_rotation_angle, float fov
- {
- 	bool refresh_pointcloud = false;
+@@ -570,6 +589,20 @@ bool ALidarCamera::ProcessCapturedBuffers(float sensor_rotation_angle, float fov
+ 	float h_max_angle = FMath::Fmod(sensor_cur_angle_ + sensor_rotation_angle, 360);
+ 	int32 h_last_index = getIndexLowerClosest(h_angles_atan2_, h_max_angle);
  
-+	// Defence in depth for the same crash: the pixel indices below are bounded by resolution_, a
-+	// SETTING, which says nothing about how many pixels the buffer really holds. Nothing else in
-+	// this file checks Num(), so one bad readback is an out-of-bounds read.
++	// A SLICE WHOSE READBACK FAILED, or any buffer shorter than the pixel indices below assume
++	// (they are bounded by resolution_, a setting, never by Num()). Consume its angles without
++	// emitting points -- the sweep index moves to the slice's end exactly as a processed slice
++	// would leave it -- and abandon the partial sweep, so a revolution with a hole in it is
++	// dropped whole instead of published with points projected through the wrong image.
 +	const int32 required_pixels = resolution_ * resolution_;
 +	if (async_buffer_2D_depth_.Num() < required_pixels
 +		|| (generate_intensity_ && async_buffer_2D_intensity_.Num() < required_pixels)
 +		|| (generate_groundtruth_ && async_buffer_2D_segmentation_.Num() < required_pixels)) {
++		h_cur_atan2_index_ = h_last_index;
++		point_cloud.clear();
 +		return false;
 +	}
 +
- 	// Calculate the camera intrensic parameters
- 	float c_x = resolution_ / 2.0f;
- 	float c_y = resolution_ / 2.0f;
+ 	// variable that keeps the current horizontal angle index that is being calculated
+ 	int32 h_cur_index = h_first_index;
+ 

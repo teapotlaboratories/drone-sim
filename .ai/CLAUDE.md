@@ -26,7 +26,7 @@ Most important rules:
   Observing (telemetry, rosbags, QGC, logs) needs no permission. See
   [AGENTS.md → Never command the real aircraft](AGENTS.md#never-command-the-real-aircraft-without-asking-first).
 - **Know the traps before you debug something that "should work"** — the control interface
-  is ROS 2 only; lockstep is dead code, so no timing is deterministic; a stale PX4 EKF
+  is ROS 2 only; lockstep is off (it stalls bring-up on Cosys-AirSim 4.0.0, `SIM-60`), so no timing is deterministic; a stale PX4 EKF
   origin looks exactly like a control bug; frames are NWU, not ENU; a stale plugin copy
   under `Plugins/` silently wins, so verify the artifact that *ran*. See
   [AGENTS.md → The simulator, concretely](AGENTS.md#the-simulator-concretely--the-facts-that-cost-days-to-learn).
@@ -46,7 +46,7 @@ Most important rules:
   [→ Adapting upstream code & version pinning](AGENTS.md#adapting-upstream-code--version-pinning).
 - **Version coupling is the architecture, not a detail.** **One** PX4 tree — v1.16.0, the
   same tree the real Pixhawk 6C is flashed from — `px4_msgs` branch-matched to it
-  (`release/1.16`), ROS 2 Jazzy everywhere, and Cosys-AirSim pinned by **SHA** (`5.8-v3.4.1`)
+  (`release/1.16`), ROS 2 Jazzy everywhere, and Cosys-AirSim pinned by **SHA** (`5.8-v4.0.0`)
   against UE5.8 with the engine image pinned by digest. The second PX4 tree and the Isaac
   Python-3.11 split are gone with Isaac. Lock every version in `versions.lock` before
   writing code. See [AGENTS.md → Adapting upstream code & version pinning](AGENTS.md#adapting-upstream-code--version-pinning).

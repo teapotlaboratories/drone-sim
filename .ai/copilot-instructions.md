@@ -50,7 +50,7 @@ Assembled from pinned upstreams (PX4, the Micro-XRCE-DDS Agent, `px4_msgs`, Cosy
 QGroundControl) — the glue is the original work; don't hand-roll what a component
 provides. The dominant risk is **version coupling**: **one** PX4 tree (v1.16.0, the same
 tree the real Pixhawk 6C is flashed from), `px4_msgs` branch-matched to it (`release/1.16`),
-ROS 2 Jazzy everywhere, Cosys-AirSim pinned by **SHA** (`5.8-v3.4.1`) against UE5.8 with the
+ROS 2 Jazzy everywhere, Cosys-AirSim pinned by **SHA** (`5.8-v4.0.0`) against UE5.8 with the
 engine image pinned by digest. Lock every version in `versions.lock` before writing code.
 
 ## Verify by running it, end to end

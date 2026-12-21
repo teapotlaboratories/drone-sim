@@ -4433,6 +4433,19 @@ takeoff case has a different root (the two failures are 2 of 7, so the rate is l
 
 ---
 
+## `SIM-61` — is the GPU-LiDAR cheap enough to turn back on?
+
+**Status:** 🔵 **OPEN, filed 2026-12-21.** From SIM-59.
+
+SIM-57 turned the GPU-LiDAR off because it rendered the scene three extra times a frame, two of
+them for outputs nobody read; 84 → 54 ms per frame at the same CitySample view. Cosys-AirSim
+5.8-v4.0.0 renders the segmentation and intensity captures only when they are enabled, so the
+LiDAR should now cost one extra capture per slice, not three. Measure it the same way SIM-57 did
+(`stat unit` and `stat scenerendering` at the identical view, perception matched), and decide
+from the number. Re-enabling it also exercises the re-cut 0006, which so far has only compiled.
+
+---
+
 ## `SIM-60` — make PX4 lockstep work, now that Cosys-AirSim 4.0.0 really enables it
 
 **Status:** 🔵 **OPEN, filed 2026-12-21.** From SIM-59.
@@ -4475,7 +4488,7 @@ data races in the ROS 2 node; the GPU-LiDAR rendering segmentation and intensity
 reads (SIM-57's finding -- upstream's own comment calls it "a whole wasted scene render per
 slice"); the ROS 2 node crashing on an empty image response.
 
-**Survey (no code changed yet).** The 4.0.0 tag still carries `ros2/`, so one SHA pins both halves.
+**Survey, done before any code.** The 4.0.0 tag still carries `ros2/`, so one SHA pins both halves.
 
 | patch | on 4.0.0 | plan |
 |---|---|---|
@@ -4483,17 +4496,15 @@ slice"); the ROS 2 node crashing on an empty image response.
 | 0002 camera_info frame id | applies | keep; upstream still omits the vehicle prefix |
 | 0003 per-timer groups | applies | keep, as 0001 |
 | 0005 World Partition streaming source | applies with new paths | regenerate for `Source/AirSim/{Public,Private}` |
-| 0006 GPU-LiDAR empty readback | **does not apply** | rewrite; 4.0.0 still ignores `ReadPixels`' result |
+| 0006 GPU-LiDAR empty readback | **does not apply** | re-cut for the slice sweep: a failed slice is consumed, not skipped (PR 70 review) |
 
 Unaffected: `inject_airsim.py`'s `/Script/AirSim.AirSimGameMode` still resolves; nothing here
 uses AirSim's ROS 2 velocity commands (whose sign convention 4.0.0 flips).
 
-**Done when:** plugin and wrapper build from the repo; the stack brings up CitySample; and the
-same three checks as PR 68/69 pass -- the gate flight, a manual sortie with a clean landing, and
-the SIM-58 forced failure. Then the candidate in `versions.lock` becomes the pin.
-
-**Then, separately:** does lockstep now engage (and what does it do to timing), and is the
-GPU-LiDAR cheap enough to turn back on now that it renders one capture instead of three?
+**Done criteria, all met:** plugin and wrapper build from the repo; the stack brings up
+CitySample; the same three checks as PR 68/69 pass. The pin moved in `versions.lock`, `.repos`
+and the image. Follow-ups live in their own tickets: lockstep is `SIM-60`, and whether the
+GPU-LiDAR is cheap enough to turn back on is `SIM-61`.
 
 ---
 
