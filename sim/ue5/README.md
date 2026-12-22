@@ -37,9 +37,9 @@ only that run-time copy.
   to **1.15 of 255**; drop them and the capture renders with global illumination and
   reflections forced off. They cost ~8.6% RGB and ~10% LiDAR throughput. Root cause:
   [`../../docs/worklog/2026-08-03-c11-washout-root-cause.md`](../../docs/worklog/2026-08-03-c11-washout-root-cause.md).
-- **`"LockStep"` is `false`.** It was silently ineffective up to 5.8-v3.4.1 (confirmed
-  2026-08-01); 5.8-v4.0.0 made it real and the stack then stalls at bring-up (`SIM-60`). So the
-  simulator runs free-running and every timing number here is
+- **`"LockStep"` is `true`** (`SIM-60`). It was silently ineffective up to 5.8-v3.4.1 (confirmed
+  2026-08-01); 5.8-v4.0.0 made it real. It binds AirSim and PX4 to one clock, but the ROS 2
+  controller runs on the wall clock, so the stack as a whole runs free-running and every timing number here is
   a free-running number. Never quote a real-time factor from this stack as deterministic.
   The GPU-LiDAR shares the GPU with the renderer, so raising its channel or measurement
   counts degrades frame rate rather than slowing the clock.

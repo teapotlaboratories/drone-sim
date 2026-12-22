@@ -687,8 +687,9 @@ spawn look like it was ignored.
 
 ## 7. Known limits
 
-- **Lockstep is dead code** in Cosys-AirSim — `"LockStep": true` is silently ineffective, so
-  **every timing number here is free-running**. Never quote an RTF as deterministic.
+- **Lockstep is on, but only between AirSim and PX4** (`SIM-60`); the ROS 2 controller runs on
+  the wall clock, so **every timing number here is free-running**. Never quote an RTF as
+  deterministic. A few "resetting lock step mode" lines at bring-up are normal.
 - **Frame rate is capped by the launch file, not by the hardware.**
   `perception.launch.py` pins imagery at 20 Hz and LiDAR at 10 Hz; measured throughput
   sits at 94% and 100% of those ceilings.

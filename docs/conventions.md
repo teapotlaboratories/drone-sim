@@ -188,8 +188,8 @@ Two things that stay true and are easy to get wrong:
   On the retired Gazebo stack the divergence was measured — aggregate RTF **0.9733**, so
   ~2.7% — which is enough for a wall-clock timeout to fire early in a way that reads as a
   flight failure. On the current simulator there is no equivalent guarantee at all:
-  **lockstep is dead code in Cosys-AirSim** — the flag is set in `initialize()` and cleared
-  twice in `openAllConnections()`, so `"LockStep": true` is silently ineffective. **Every
+  lockstep (on since `SIM-60`, effective since Cosys-AirSim 5.8-v4.0.0) binds only AirSim and
+  PX4 — the ROS 2 graph, including the mission controller, runs on the wall clock. **Every
   timing number from this stack is free-running; never quote its real-time factor as
   deterministic.**
 

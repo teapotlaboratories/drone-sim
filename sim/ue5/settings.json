@@ -27,8 +27,8 @@
     "tracking wall time rather than stepping. LockStep is left true deliberately - it states",
     "the INTENT and will start working the moment the vendor patch lands (SIM-09). Until then,",
     "treat every timing number here as free-running. See versions.lock",
-    "SUPERSEDED 2026-12-21 (SIM-59): 5.8-v4.0.0 fixed the clearing, the flag now works, and",
-    "with it on the stack STALLS -- so LockStep below is false. See _comment_lockstep_sim59.",
+    "SUPERSEDED 2026-12-21 (SIM-59/SIM-60): 5.8-v4.0.0 fixed the clearing and the flag now",
+    "works. LockStep below is TRUE, by the owner's choice after SIM-60. See _comment_lockstep.",
     "renderer.px4.THREE_DEFECTS_TO_EXPECT (2)."
   ],
   "ClockType": "SteppableClock",
@@ -46,17 +46,20 @@
       "UseSerial": false,
       "UseTcp": true,
       "TcpPort": 4560,
-      "_comment_lockstep_sim59": [
-        "OFF SINCE COSYS-AIRSIM 5.8-v4.0.0 (SIM-59, 2026-12-21). 4.0.0 fixed upstream issue 129, so",
-        "this flag finally does what it says: AirSim logged 'Enabling lockstep mode' for the first",
-        "time in this project. And the stack then STALLED at bring-up: PX4 connected on 4560, set",
-        "its lockstep start time, and logged 'simulator_mavlink poll timeout' on every cycle",
-        "(177 in two minutes) -- no sensor data ever arrived, so /fmu/out stayed silent and no EKF",
-        "origin appeared. Every flight this project has ever made ran WITHOUT lockstep, because",
-        "the old upstream cleared it. false reproduces exactly that. Making lockstep actually work",
-        "is SIM-60, a separate follow-up, not part of the version upgrade."
+      "_comment_lockstep": [
+        "ON (SIM-60, 2026-12-21, the owner's choice). Cosys-AirSim 5.8-v4.0.0 fixed upstream issue",
+        "129, so the flag works: AirSim pauses its physics after each HIL_SENSOR until PX4 answers.",
+        "Measured in 6 CitySample gate flights with it on, against 4 with it off (worklog",
+        "2026-12-21-sim60-lockstep): no in-flight lockstep reset or PX4 sensor timeout, and",
+        "outcomes identical per seed to lockstep off. EXPECT a few",
+        "'timeout on HilActuatorControlsMessage, resetting lock step mode' lines during BRING-UP:",
+        "that is upstream's documented 1 s self-recovery from load hitches, not a fault.",
+        "What it does NOT give: step-for-step repeatable runs. The mission comes from a ROS 2 node",
+        "on wall-clock timers, so PX4 time and the mission drift apart by ~1 s between runs.",
+        "One SIM-59 bring-up stalled with it on and was never reproduced; if /fmu/out stays silent",
+        "with endless 'poll timeout's after 'Enabling lockstep mode', that is the case to report."
       ],
-      "LockStep": false,
+      "LockStep": true,
 
       "ControlPortLocal": 14540,
       "ControlPortRemote": 14580,
