@@ -44,14 +44,23 @@ sensors:
 # SIM-60 A/B, a car drove into the aircraft at seed 1's spawn point on both sides alike (PX4:
 # accelerometer bias, then "timeout in state takeoff") -- the environment, scored FAIL. This is
 # a flight scenario, not a traffic test, so moving traffic is switched off; seed 1 then flew
-# 2/2. Parked cars stay: they are static scenery, part of what the aircraft flies over.
-# (Seed 2's landing failure was first blamed on traffic too. It is not: it fails the same way
-# with traffic off -- SIM-63.)
+# 2/2.
 #
-# Read ONCE, when traffic spawns at level load, so it reaches Unreal on the command line
-# (sim_up.sh --cvar), and does NOT apply under run_scenario.py --no-restart.
+# NO PARKED VEHICLES EITHER.                                                         (SIM-63)
+#
+# Seed 2's spawn jitter puts its take-off and landing point against a parked truck
+# (BP_vehTruck_vehicle04_Sandbox_C_0). The rendered aircraft stops against it, but AirSim's physics
+# does not take a vehicle's side as ground, so the simulated aircraft sinks through the road
+# (-24 m at 1.8 m/s) and the landing never completes: "timeout in state land" in every CitySample
+# gate from 2026-09-01 to 2026-12-21. With parked vehicles off, seed 2 flew 2/2 (2026-12-22). The
+# streets are emptier for it; flying CitySample by hand with sim_up.sh keeps both kinds of car.
+#
+# Both are read ONCE, when the vehicles spawn at level load, so they reach Unreal on the command
+# line (sim_up.sh --cvar). Under run_scenario.py --no-restart / --reuse the runner refuses a stack
+# that was not started with them.
 world_cvars:
   MassTraffic.NumTrafficVehiclesScale: 0
+  MassTraffic.NumParkedVehiclesScale: 0
 
 # TAKEOFF CORRIDOR, MEASURED NOT GUESSED.                                          (SIM-44)
 #
