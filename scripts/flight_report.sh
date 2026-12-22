@@ -34,6 +34,9 @@ for arg in "$@"; do
     --title|--purpose) ARGS+=("$arg"); prev=""; continue ;;
     *) case "$arg" in
          --out=*|--gate=*|--notes=*|--soak=*) opt="${arg%%=*}"; val="${arg#*=}" ;;
+         --compare=*=*) opt=compare; val="${arg#*=}"; val="${val#*=}"; abs "$val"
+                        ARGS+=("${arg%"$val"}$ABS"); continue ;;
+         --*=*) ARGS+=("$arg"); continue ;;
          -*) ARGS+=("$arg"); prev="$arg"; continue ;;
          *=*) opt=run; val="${arg#*=}" ;;
        esac ;;

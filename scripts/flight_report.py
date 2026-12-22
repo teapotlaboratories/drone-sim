@@ -463,7 +463,6 @@ def gate_entries(gate_json):
     return out
 
 
-SOAK_VERDICT = {"OK": "PASS", "FROZEN": "FAIL"}      # anything else never got as far as the question
 
 
 def poll_timeout_times(px4_log):
@@ -479,7 +478,9 @@ def poll_timeout_times(px4_log):
         last = t
         if "poll timeout" in line:
             hits.append(t - t0)
-    return hits, (last - t0 if t0 is not None else 0.0)
+    if t0 is None:
+        sys.exit(f"{px4_log} has no timestamped lines: save it with `docker logs -t`")
+    return hits, last - t0
 
 
 def soak_entries(soak_dir):
@@ -490,9 +491,9 @@ def soak_entries(soak_dir):
         r = dict(zip(keys, line.split("\t")))
         log = os.path.join(soak_dir, f"{int(r['n']):03d}-px4.log")
         hits, secs = poll_timeout_times(log) if os.path.exists(log) else ([], 0.0)
-        verdict = SOAK_VERDICT.get(r["result"], "VOID")
-        if verdict == "PASS" and r["down_rc"] != "0":
-            verdict = "FAIL"                         # it came up, but left something running
+        # Coming up IS the test here, so a bring-up that failed any way is a FAIL, not a VOID, and
+        # so is one that came up but left something running.                    (review, PR 74)
+        verdict = "PASS" if r["result"] == "OK" and r["down_rc"] == "0" else "FAIL"
         out.append((f"bring-up {r['n']}", verdict, r, hits, secs))
     if not out:
         sys.exit(f"{soak_dir}/soak.tsv has no bring-ups")
@@ -527,7 +528,8 @@ def soak_html(soak_dir, compare, note):
     rows = []
     for spec in compare:
         label, _, log = spec.partition("=")
-        rows.append((label, "FAIL", *poll_timeout_times(log)))
+        hits, secs = poll_timeout_times(log)
+        rows.append((label, "FAIL" if hits and secs - hits[-1] < 3 else "PASS", hits, secs))   # froze, or not
     rows += [(label, v, hits, secs) for label, v, _, hits, secs in entries]
     worst = "FAIL" if "FAIL" in verdicts else "VOID" if "VOID" in verdicts else "PASS"
     body = "".join(
@@ -577,6 +579,8 @@ def main():
     ap.add_argument("--notes", help="JSON: {summary, runs: {label: why}}")
     ap.add_argument("--out", required=True)
     a = ap.parse_args()
+    if a.compare and not a.soak:
+        ap.error("--compare needs --soak")
     notes = json.load(open(a.notes)) if a.notes else {}
     unknown = sorted(set(notes) - {"summary", "runs"})
     if unknown:

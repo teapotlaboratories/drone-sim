@@ -4436,7 +4436,7 @@ takeoff case has a different root (the two failures are 2 of 7, so the rate is l
 ## `SIM-67` — lockstep can freeze the simulator for good: a race in AirSim's pause timer
 
 **Status:** ✅ **FIXED 2026-12-22**, `patches/cosys-airsim/0012-pause-timer-race.patch`; `LockStep: true`
-is the default again. Found by the harness stress test. With the patch, none of the 44 CitySample
+is the default again. Found by the harness stress test. With the patch, none of the 54 CitySample
 bring-ups that reached lockstep froze; one more failed earlier, from `SIM-68`. No flight yet on the
 rebuilt plugin. Worklog `docs/worklog/2026-12-22-sim67-pause-timer-race.md`. **Still to do:** report it
 upstream (ask the owner first).
@@ -4480,7 +4480,7 @@ off by default for part of 2026-12-22, until this was built and proven.
 ## `SIM-68` — AirSim can miss PX4's only heartbeat, and the bring-up never starts
 
 **Status:** ✅ **FIXED 2026-12-22**, `patches/cosys-airsim/0013-listen-before-accept.patch`. Found by
-the bring-up soak for `SIM-67`. 30 of 30 bring-ups were clean with both patches; the stronger proof is the
+the bring-up soak for `SIM-67`. 40 of 40 bring-ups were clean with both patches; the stronger proof is the
 probe below. **Still to do:** report it upstream (ask the owner first).
 
 **Symptom.** The same `no finite EKF origin` as `SIM-67`, from another cause. 1 of 15 bring-ups with

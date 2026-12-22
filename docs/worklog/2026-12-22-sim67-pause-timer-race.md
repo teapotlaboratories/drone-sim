@@ -11,8 +11,9 @@ Report: `out/reports/2026-12-22-lockstep-freeze-fix.html`, shared as an artifact
 |---|---|---|---|
 | 1 | `0012` | 14 of 15 | bring-up 2, a different bug (SIM-68) |
 | 2 | `0012` + `0013` | 30 of 30 | none |
+| 3 | same, stricter check | 10 of 10 | none |
 
-All 45 teardowns were clean. `LockStep: true` is the shipped setting again.
+All 55 teardowns were clean. `LockStep: true` is the shipped setting again.
 
 ## SIM-67: the pause timer
 
@@ -42,13 +43,38 @@ upstream's order lost **8 of 1,500** heartbeats; subscribing first lost **0 of 7
 
 ## How strong is this
 
-- **SIM-68: the probe is the proof, not the soak.** If 1 in 15 is the true rate, 30 clean bring-ups
-  happen by luck about 13% of the time.
-- **SIM-67:** none of the 44 bring-ups that reached lockstep froze. At the stress test's proven rate of 1 in 12, luck gives that
-  about 2% of the time.
+- **SIM-68: the probe is the proof, not the soak.** If 1 in 15 is the true rate, 40 clean bring-ups
+  happen by luck about 6% of the time.
+- **SIM-67:** none of the 54 bring-ups that reached lockstep froze. At the stress test's proven rate
+  of 1 in 12, luck gives that about 1% of the time.
 - **Correction.** The stress test's worklog and SIM-67 put both of its failed bring-ups down to SIM-67.
   Only the fault case has logs that prove it. Gate seed 4 kept none and could have been either bug.
 - **Not flown** with the rebuilt plugin. The earlier lockstep flights (SIM-60) used the unpatched one.
+
+## Review of PR 74: was PX4 even running?
+
+Batches 1 and 2 scored OK on "no recent `poll timeout`", which a dead PX4 also satisfies. Now OK needs
+a fresh PX4 message over ROS 2 after the hold. **Batch 3** ran that check, then two faults were
+injected 5 s into the hold:
+
+| fault | wanted | got |
+|---|---|---|
+| `docker kill sim-px4` | FAILED | FAILED (the old check would have said OK) |
+| `docker pause sim-unreal` | FROZEN | FROZEN |
+
+**The older 44 OK results stand, on weaker evidence.** After the kill AirSim logged `Error sending
+message on connection 'hil'`; none of the 55 batch runs has that line. It rules out a PX4 that died,
+not one that hung.
+
+My first argument for them was wrong: that AirSim logs "resetting lock step mode" when PX4 goes away.
+The kill produced no such line.
+
+Also from the review:
+- `sim_up.sh` refuses lockstep on a world whose plugin source predates `0012`. It checks the source,
+  not the binary.
+- In the report, a bring-up that fails in any way is a FAIL, not a VOID. A `--compare` log is scored by
+  its content, and a log without timestamps is an error.
+- `0012` does not cover the frame countdown (`continueForFrames`), and its text now says so.
 
 ## Left alone, both unproven
 
@@ -72,7 +98,8 @@ upstream's order lost **8 of 1,500** heartbeats; subscribing first lost **0 of 7
 - `scripts/bringup_soak.sh`: repeated bring-ups without a flight, with logs and a photo of each.
 - `flight_report.sh --soak DIR` (repeatable) and `--compare LABEL=PX4_LOG`.
 
-Evidence: `out/sim67-20261222/` (`batch-1-first-patch/`, `batch-2-both-patches/`, build logs).
+Evidence: `out/sim67-20261222/` (`batch-1-first-patch/`, `batch-2-both-patches/`,
+`batch-3-stricter-check/`, `fault-px4-killed/`, `fault-unreal-paused/`, build logs).
 
 ## Open
 

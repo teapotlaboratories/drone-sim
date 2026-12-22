@@ -171,14 +171,15 @@ footer{margin-top:70px;border-top:3px solid var(--ink);padding-top:16px;font-fam
 <header class="mast">
   <span class="eyebrow">Worklog &middot; 2026-12-22 &middot; SITL &middot; no flight</span>
   <h1>Lockstep<br>back on</h1>
-  <p class="sub">Two separate AirSim bugs could freeze a bring-up for good. Both are patched, 30 of 30 bring-ups then came up clean, and lockstep is the shipped setting again.</p>
-  <div class="mastmeta"><span>Both patches <b>30 of 30</b></span><span>First patch only <b>14 of 15</b></span><span>Teardowns <b>45 clean</b></span></div>
+  <p class="sub">Two separate AirSim bugs could freeze a bring-up for good. Both are patched, 40 of 40 bring-ups then came up clean, and lockstep is the shipped setting again.</p>
+  <div class="mastmeta"><span>Both patches <b>40 of 40</b></span><span>First patch only <b>14 of 15</b></span><span>Teardowns <b>55 clean</b></span></div>
 </header>
 
 <h2 id="result">Result</h2>
 <div class="tw"><table><thead><tr><th>Batch</th><th>Plugin</th><th>Came up</th><th>Froze</th></tr></thead><tbody>
 <tr><td>1</td><td><code>0012</code></td><td>14 of 15</td><td>bring-up 2, a different bug (SIM-68)</td></tr>
 <tr><td>2</td><td><code>0012</code> + <code>0013</code></td><td>30 of 30</td><td>none</td></tr>
+<tr><td>3</td><td>same, stricter check</td><td>10 of 10</td><td>none</td></tr>
 </tbody></table></div>
 
 <h2 id="bugs">Two bugs, one symptom</h2>
@@ -210,11 +211,19 @@ footer{margin-top:70px;border-top:3px solid var(--ink);padding-top:16px;font-fam
 
 <h2 id="strength">How strong is this</h2>
 <ul>
-<li><strong>SIM-68: the probe is the proof, not the soak.</strong> If 1 in 15 is the true rate, 30 clean bring-ups happen by luck about 13% of the time.</li>
-<li><strong>SIM-67:</strong> none of the 44 bring-ups that reached lockstep froze. At the proven rate of 1 in 12, luck gives that about 2% of the time.</li>
+<li><strong>SIM-68: the probe is the proof, not the soak.</strong> If 1 in 15 is the true rate, 40 clean bring-ups happen by luck about 6% of the time.</li>
+<li><strong>SIM-67:</strong> none of the 54 bring-ups that reached lockstep froze. At the proven rate of 1 in 12, luck gives that about 1% of the time.</li>
 <li><strong>Correction:</strong> the stress test put both of its failed bring-ups down to SIM-67. Only one has logs that prove it.</li>
 <li><strong>Not flown</strong> with the rebuilt plugin.</li>
 </ul>
+<h3>Review: was PX4 even running?</h3>
+<p>Batches 1 and 2 scored OK on &ldquo;no recent timeout&rdquo;, which a dead PX4 also satisfies. Now OK needs a fresh PX4 message over ROS&nbsp;2. Batch 3 ran that check, then two injected faults:</p>
+<div class="tw"><table><thead><tr><th>Fault</th><th>Wanted</th><th>Got</th></tr></thead><tbody>
+<tr><td>PX4 killed</td><td>FAILED</td><td>FAILED (the old check would have said OK)</td></tr>
+<tr><td>Unreal paused</td><td>FROZEN</td><td>FROZEN</td></tr>
+</tbody></table></div>
+<p>The older 44 OK results stand on weaker evidence. After the kill AirSim logged a failed send to PX4; none of the 55 batch runs has that line. It rules out a PX4 that died, not one that hung.</p>
+<p><code>sim_up.sh</code> now also refuses lockstep on a world whose plugin source predates patch <code>0012</code>.</p>
 <h3>Left alone, both unproven</h3>
 <ul>
 <li>The library&rsquo;s delivery thread can miss a wake-up. The probe never caught it.</li>
@@ -222,6 +231,7 @@ footer{margin-top:70px;border-top:3px solid var(--ink);padding-top:16px;font-fam
 </ul>
 <h3>Mistakes on the way</h3>
 <ul>
+<li>I first argued that AirSim logs a lockstep reset when PX4 goes away. The kill test showed it does not.</li>
 <li>The first soak used the wrong spawn height; its one bring-up failed and was not counted.</li>
 <li>The first <code>0012</code> diff changed every line ending in the file.</li>
 <li>The first report render dropped both explanations silently. The generator now refuses a malformed notes file.</li>

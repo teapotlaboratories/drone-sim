@@ -343,6 +343,13 @@ unpauses, so physics stops, no sensor message goes out and PX4 never replies aga
 check. Not the existing `mutex_`: the loop holds that while it runs the callback, and the callback
 calls `pauseForTime`, so reusing it would deadlock.
 
+The loop's frame countdown (`continueForFrames`) has a similar race and is left as upstream has it:
+lockstep does not use it, and neither does this project.
+
+**Guard.** With `LockStep` on, `sim_up.sh` refuses a world whose plugin source lacks `pause_mutex_`.
+It reads the source beside the plugin, not the binary, so a patched source that was never compiled
+would pass.
+
 **Rebuild scope.** It adds a class member, so everything compiling this header must be rebuilt
 together. That is the Unreal plugin alone: `nm` finds no `ScheduledExecutor` symbol in
 `libAirLib.a`. Run `build_blocks.sh`, then `convert_world.sh … --force` for each converted world,
