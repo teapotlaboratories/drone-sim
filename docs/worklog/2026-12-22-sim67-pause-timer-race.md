@@ -89,6 +89,9 @@ Also from the review:
 - The first soak spawned at `z=-10` and its one bring-up failed ("vehicle never reached ground").
   Restarted at `z=0`; the bad batch is kept as `soak-wrong-spawn/`.
 - The first `0012` diff rewrote the whole file, because the header is CRLF and my edit made it LF.
+- It happened again during the review: editing `0012`'s prose turned its hunks into LF, and commit
+  `59cce2a` held a patch that failed on all 7 hunks while tests and CI stayed green. Fixed in the next
+  commit; `tests/test_patch_line_endings.py` now catches it.
 - The first render of this report said "no tester note" for both batches: the notes file lacked its
   `runs` key and the generator ignored it silently. It now refuses an unknown key and warns about a
   note that matches no run.
