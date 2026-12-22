@@ -1675,10 +1675,19 @@ def main() -> int:
         # and refuses it otherwise (assert_reused_stack_cvars).          (review, PR 71)
     else:
         print("stack    : cold-starting via sim_up.sh")
-        restart_stack(variant, world, a.settings, scenario=scenario)
+        try:
+            restart_stack(variant, world, a.settings, scenario=scenario)
+        except RuntimeError as exc:
+            # sim_up.sh has already printed its FATAL line above; a traceback adds nothing.
+            sys.exit(f"BRING-UP FAILED, nothing flown: {exc}")
 
-    result = run_flight(scenario, a.seed, world, stack_restarted=not a.no_restart,
-                        force_world=a.force_world)
+    try:
+        result = run_flight(scenario, a.seed, world, stack_restarted=not a.no_restart,
+                            force_world=a.force_world)
+    except WorldMismatchError as exc:
+        # A REFUSAL, not a crash: say it plainly, without a traceback. Seen as a raw traceback
+        # in the 2026-12-22 harness stress test, which made a correct refusal look like a bug.
+        sys.exit(f"REFUSED, nothing flown: {exc}")
     result.update({
         "scenario": scenario.get("name"),
         "seed": a.seed,

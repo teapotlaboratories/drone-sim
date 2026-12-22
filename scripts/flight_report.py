@@ -254,7 +254,8 @@ def px4_warnings(run_dir, limit=20):
     """Every unique WARN/ERROR with its count, in order of first appearance. Nothing is dropped
     by content: `poll timeout` is the lockstep-stall signature settings.json tells readers to
     look for, and a cap on the first N hid late-flight warnings.                (review, PR 71)"""
-    p = os.path.join(run_dir, "px4.log")
+    # A run directory (its px4.log), or the log file itself (a gate record's px4_log).
+    p = run_dir if os.path.isfile(run_dir) else os.path.join(run_dir, "px4.log")
     if not os.path.exists(p):
         return None
     counts = {}
@@ -381,9 +382,84 @@ LIGHTBOX = """<div class="lb" id="lb" role="dialog" aria-modal="true" aria-label
 </script>"""
 
 
+def dir_entry(spec):
+    """One LABEL=RUN_DIR argument -> a report entry, scored with run_gate.check_run."""
+    label, _, d = spec.partition("=")
+    if not d:
+        sys.exit(f"bad run spec {spec!r}: want LABEL=RUN_DIR")
+    d = os.path.abspath(d)
+    jf = sorted(glob.glob(os.path.join(d, "*-run.json")))
+    if len(jf) > 1:
+        sys.exit(f"{d} holds {len(jf)} run records; give each run its own directory")
+    run = json.load(open(jf[0])) if jf else {"_missing": True}
+    run_mtime = os.path.getmtime(jf[0]) if jf else None
+    verdict, reason = verdict_of(run, load_scenario(run.get("scenario", "")))
+    bag_dir, video, notes = find_evidence(d, run, run_mtime) if jf else (None, None, [])
+    return label, d, run, verdict, reason, bag_dir, video, notes, "not measured (gate witness only)"
+
+
+def _host_path(p):
+    """The gate records evidence as the containers see it (/out/...); <repo>/out is the same."""
+    if not p:
+        return None
+    p = str(p)
+    if p.startswith("/out/"):
+        p = os.path.join(REPO, "out", p[len("/out/"):])
+    elif not os.path.isabs(p):
+        p = os.path.join(REPO, p)            # the gate records bag directories repo-relative
+    return p
+
+
+def gate_entries(gate_json):
+    """A run_gate.py record -> one entry per seed, with the GATE'S OWN verdict.   (stress test)
+
+    The gate already scored every seed with check_run AND its collision witness, and voided the
+    ones the instrument or bring-up lost. Re-deriving a verdict here would risk two scores for
+    one run, so the record's own `void` / `passed` / `reason` are used as they stand.
+    """
+    g = json.load(open(gate_json))
+    d = os.path.dirname(os.path.abspath(gate_json))
+    g_mtime = os.path.getmtime(gate_json)
+    out = []
+    for r in g.get("runs") or []:
+        seed = r.get("seed", "?")
+        verdict = "VOID" if r.get("void") else "PASS" if r.get("passed") else "FAIL"
+        reason = r.get("reason") or ""
+        errs = r.get("waypoint_errors_m") or []
+        run = {"seed": seed, "scenario": g.get("scenario"), "wall_seconds": r.get("seconds"),
+               "max_pose_split_m": r.get("max_pose_split_m"), "failure_reason": reason,
+               "waypoints_reached": len([e for e in errs if e is not None]),
+               "waypoints_total": len(errs) or "?"}
+        notes = []
+        bag = _host_path(r.get("mcap"))
+        if bag and bag.endswith(".mcap"):
+            bag = os.path.dirname(bag)
+        if bag and not os.path.exists(os.path.join(bag, "metadata.yaml")):
+            notes.append(f"bag {bag} not found"); bag = None
+        video = _host_path(r.get("chase_video"))
+        if video and not os.path.exists(video):
+            notes.append(f"chase video {video} not found"); video = None
+        for what, path in (("bag", bag and os.path.join(bag, "metadata.yaml")), ("video", video)):
+            if path and os.path.getmtime(path) > g_mtime + SAME_RUN_SLACK_S:
+                notes.append(f"{what} {path} was written after the gate record: a later flight; not used")
+                bag = None if what == "bag" else bag
+                video = None if what == "video" else video
+        c = r.get("collisions")
+        collisions = ("not measured" if c is None else "unknown (witness never armed)" if c == -1
+                      else str(c))
+        logs = _host_path(r.get("px4_log"))
+        out.append((f"seed {seed}", logs if logs and os.path.exists(logs) else d,
+                    run, verdict, reason, bag, video, notes, collisions))
+    if not out:
+        sys.exit(f"{gate_json} has no runs")
+    return out
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("runs", nargs="+", help="LABEL=RUN_DIR")
+    ap.add_argument("runs", nargs="*", help="LABEL=RUN_DIR (one run record per directory)")
+    ap.add_argument("--gate", help="a run_gate.py record (<scenario>-gate.json): one section per seed, "
+                                   "scored by the gate itself, collisions included")
     # A NAME, two to four words ("Traffic Off Verification"), not "SIM-62: what it did": the
     # report is shared as an artifact, where the title is its name in a gallery of many.
     ap.add_argument("--title", required=True)
@@ -394,20 +470,13 @@ def main():
     notes = json.load(open(a.notes)) if a.notes else {}
     run_notes = notes.get("runs", {})
 
+    if not a.runs and not a.gate:
+        sys.exit("give LABEL=RUN_DIR arguments, --gate GATE_JSON, or both")
+    entries = (gate_entries(a.gate) if a.gate else []) + [dir_entry(spec) for spec in a.runs]
+
     rows, sections, verdicts = [], [], []
-    for spec in a.runs:
-        label, _, d = spec.partition("=")
-        if not d:
-            sys.exit(f"bad run spec {spec!r}: want LABEL=RUN_DIR")
-        d = os.path.abspath(d)
-        jf = sorted(glob.glob(os.path.join(d, "*-run.json")))
-        if len(jf) > 1:
-            sys.exit(f"{d} holds {len(jf)} run records; give each run its own directory")
-        run = json.load(open(jf[0])) if jf else {"_missing": True}
-        run_mtime = os.path.getmtime(jf[0]) if jf else None
-        verdict, gate_reason = verdict_of(run, load_scenario(run.get("scenario", "")))
+    for label, d, run, verdict, gate_reason, bag_dir, video, ev_notes, collisions in entries:
         verdicts.append(verdict)
-        bag_dir, video, ev_notes = find_evidence(d, run, run_mtime) if jf else (None, None, [])
         bag = read_bag(bag_dir) if bag_dir else None
         shots, vdur = frames(video)
         auto = (f"The gate's check says: {gate_reason}." if gate_reason
@@ -421,7 +490,7 @@ def main():
                  ("wall time", f'{run.get("wall_seconds", "?")} s'),
                  ("max pose split", f'{run.get("max_pose_split_m", "?")} m'),
                  ("seed", run.get("seed", "?")),
-                 ("collisions", "not measured (gate witness only)")]
+                 ("collisions", collisions)]
         if bag and bag.get("pts"):
             tiles.append(("end height (PX4)", f'{bag["pts"][-1][1]:+.2f} m'))
         if run.get("world_cvars"):

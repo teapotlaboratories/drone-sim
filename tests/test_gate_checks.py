@@ -944,9 +944,11 @@ def test_detached_scan_requires_an_interpreter_not_a_mention():
     """A bare substring match flagged `tail -f scripts/sim_up.sh`, so an operator with the file
     open could never pass a teardown."""
     src = _sim_up()
-    body = src[src.index("verify_down()"):src.index("down_and_verify()")]
+    # The scan lives in find_runners() since SIM-64; verify_down() calls it. Its behaviour is
+    # tested for real in test_teardown_runner_check.py; these pin the structure.
+    body = src[src.index("find_runners()"):src.index("down_and_verify()")]
     assert "/proc/$pid/exe" in body
-    assert "bash|sh|dash|python3|python)" in body
+    assert "bash|sh|dash|python|python3|python3.*)" in body, "python3.12 is what /proc/exe resolves to"
     assert "mypgid" in body, "a pipeline sibling shares our process group and must be skipped"
 
 
@@ -982,9 +984,10 @@ def test_detached_bringup_is_detected():
     """pgrep -x cannot see a script (comm=bash) or a runner (comm=python3), and a bring-up in
     flight is what re-created the stack in the two-hour incident."""
     src = _sim_up()
-    body = src[src.index("verify_down()"):src.index("down_and_verify()")]
+    body = src[src.index("find_runners()"):src.index("down_and_verify()")]
     assert "detached bring-up / runner" in body
-    assert "sim_up.sh*|*run_scenario.py*|*run_gate.py*" in body
+    assert "sim_up.sh|run_scenario.py|run_gate.py)" in body, "match the script RUN, not a mention (SIM-64)"
+    assert "find_runners; out=" in body, "verify_down must use the scan"
     assert "/proc/$a/stat" in body, "own ancestors must be excluded -- our cmdline says sim_up.sh"
 
 
@@ -1418,3 +1421,31 @@ def test_the_gate_report_carries_the_sensor_fields():
     assert '"sensor_message_counts": result.get("sensor_message_counts")' in src
     assert '"sensors_empty": result.get("sensors_empty")' in src
     assert '"sensor_count_error": result.get("sensor_count_error")' in src
+
+
+def _fake_docker_logs(monkeypatch):
+    class R:
+        returncode, stdout, stderr = 0, "x WARN [ekf2] origin\n", ""
+    monkeypatch.setattr(rg.subprocess, "run", lambda *a, **k: R())
+
+
+def test_the_gate_keeps_each_seeds_evidence_in_its_own_directory(tmp_path, monkeypatch):
+    """out/<scenario>-seed<N> is overwritten by the next flight of that seed (harness stress test)."""
+    repo = tmp_path / "repo"; bag = repo / "out" / "sc-seed3"; bag.mkdir(parents=True)
+    (bag / "metadata.yaml").write_text("m")
+    (repo / "out" / "sc-seed3-chase.mp4").write_bytes(b"v")
+    monkeypatch.setattr(rg.rs, "REPO", repo)
+    _fake_docker_logs(monkeypatch)
+    kept = rg.keep_evidence(tmp_path / "gate", "sc", 3, flown=True)
+    assert (tmp_path / "gate" / "evidence" / "sc-seed3" / "metadata.yaml").read_text() == "m"
+    assert kept["chase_video"].endswith("evidence/sc-seed3-chase.mp4")
+    assert kept["px4_log"].endswith("sc-seed3-px4.log") and "ekf2" in open(kept["px4_log"]).read()
+
+
+def test_a_seed_that_never_flew_still_keeps_the_container_logs(tmp_path, monkeypatch):
+    """A failed bring-up kept nothing, so the stress test's seed 4 could not be diagnosed."""
+    monkeypatch.setattr(rg.rs, "REPO", tmp_path / "empty")
+    _fake_docker_logs(monkeypatch)
+    kept = rg.keep_evidence(tmp_path / "gate", "sc", 4, flown=False)
+    assert "mcap" not in kept and "chase_video" not in kept
+    assert set(kept) == {"px4_log", "unreal_log"}
