@@ -59,6 +59,8 @@ against UE5.8 with the engine image pinned by digest. Lock every version in
 
 ## Verify by running it, end to end
 
+**Every simulator test gets an HTML report** (added 2026-12-21): flights, gates, sorties, verification flights, bring-up probes. Generate it with `./scripts/flight_report.sh --notes …`: a highlighted PASS / FAIL / VOID per run, WHY in your own words (not just the runner's reason), a diagram, PX4's altitude trace and chase frames. Look at the rendered page before quoting it, then share the report itself in the conversation every time (artifact or HTML file, never only a path). See AGENTS.md → Every simulator test gets an HTML report.
+
 A green `colcon build` or a node that behaves correctly in isolation is not a working
 flight — the aircraft (sim or real) is the only real client. Bring the stack up with
 `./scripts/sim_up.sh`, exercise the full ROS 2 graph on a seeded scenario, and record the
@@ -73,13 +75,10 @@ commit messages (no `Co-Authored-By:` an AI model/tool, no "Generated with …" 
 session-link trailers), pull requests, code comments, docs, or any file. Write everything
 as a normal human contributor would; keep authorship as the configured git user only.
 
-## No committing or pushing during Pacific work hours
+## Commit timestamps
 
-Never `git commit` or `git push` Mon–Fri 08:00–18:00 America/Los_Angeles (check with
-`TZ=America/Los_Angeles date`). Keep changes in the working tree only (staging is fine);
-commit and push off-hours, when commit dates are naturally correct — never back-date or
-`--amend`/`--date` a timestamp to dodge the window. An explicit request to commit or push
-now overrides the window.
+There is no time-of-day window for commits (removed 2026-12-22). Never back-date or
+`--amend`/`--date` a commit's timestamp.
 
 ## Code changes go through a pull request
 

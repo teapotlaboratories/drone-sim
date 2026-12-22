@@ -74,10 +74,12 @@ different bug at least once. Read them before debugging something that "should w
   capturing frames for measurement, probing the world), and **MAVLink is an internal
   detail** of how PX4 and the renderer agree on physics. Neither is a control path, and
   autonomy must never reach for one.
-- **Lockstep is off, so timing is free-running.** Up to Cosys-AirSim 5.8-v3.4.1
-  `"LockStep": true` was accepted and silently ineffective. 5.8-v4.0.0 fixed that, and with it
-  on the stack stalls at bring-up, so `settings.json` now says `false` (making it work is
-  `SIM-60`). Either way **every timing number in this project is free-running**. Measure real-time factor as a health signal if you like, but **never
+- **Lockstep is on, and timing is still not deterministic.** Up to Cosys-AirSim 5.8-v3.4.1
+  `"LockStep": true` was silently ineffective; 5.8-v4.0.0 made it real, and since `SIM-60` it is
+  on. It binds AirSim and PX4 to one clock, but the mission comes from a ROS 2 node on
+  wall-clock timers, so two runs of one seed differ by ~1 s of PX4 time. A few lockstep resets
+  during bring-up are upstream's self-recovery, not a fault. **Treat every timing number in this
+  project as free-running.** Measure real-time factor as a health signal if you like, but **never
   quote an RTF, a frame interval or a step count as deterministic**, and never build a test
   that assumes reproducible stepping.
 - **A stale PX4 EKF origin looks exactly like a control bug.** PX4 sets its EKF local
@@ -184,15 +186,10 @@ when the owner explicitly asks for it in that request — a prior commit does no
 authorize the next one. When work is done, summarize what changed and leave it
 staged or unstaged for review rather than committing on your own initiative.
 
-**No commits or pushes during weekday work hours (Mon–Fri, 08:00–17:59 Pacific Time
-— `America/Los_Angeles`, i.e. PST/PDT; the machine clock is UTC, so convert before
-acting).** Even when the owner asks, hold both `git commit` and `git push` until after
-18:00 Pacific (or the weekend) so the history carries no work-hours timestamps. The
-commit date must reflect when the work actually happened — **never back-date, `git
-commit --date=…`, or `--amend` a commit's timestamp** to disguise a work-hours commit
-as off-hours; that falsifies the record. Do the work in the tree, tell the owner the
-commit is held, and land it after the window (or when they explicitly override for a
-specific commit).
+**No time-of-day window.** The weekday work-hours hold (Mon–Fri 08:00–18:00 Pacific) was
+removed by the owner on 2026-12-22: *"lets remove the no commit window policy"*. When the
+owner asks, commit and push then. The commit date must still reflect when the work actually
+happened — **never back-date, `git commit --date=…`, or `--amend` a commit's timestamp**.
 
 ## Branching & pull requests
 
@@ -424,8 +421,8 @@ no green component-level check will show.
     was stale never measured the flight code, so it is excluded from the success rate —
     but voids still **block** the criterion, so a gate cannot be passed by voiding
     everything inconvenient.
-  - **Timing is free-running, so do not assert determinism.** Lockstep is off (see
-    above). Measure and report rates and latencies as measurements; a run is not
+  - **Timing is free-running, so do not assert determinism.** Lockstep is on but the
+    controller is wall-clocked (see above). Measure and report rates and latencies as measurements; a run is not
     reproducible step-for-step and no test may assume it is.
   - **Perception — measure, don't assert.** IMU/camera **timestamp jitter and rate
     stability** before trusting sim VIO (this stack's IMU carries ~15% duplicate timestamps
@@ -465,6 +462,53 @@ result: before recording "the fix did not work", prove the fix was actually load
 a known-good launch/scenario config and pinned versions rather than leaving a
 half-broken setup, so the next session starts from a clean baseline. Note in the
 worklog what's currently pinned and what's running.
+
+## Every simulator test gets an HTML report
+
+*Added 2026-12-21, by the owner: "every test, create a html report with visual, diagram, and
+images and explain why it passes or failed and highlight it."*
+
+**Scope:** every simulator test — a gate, a scenario flight, a manual sortie, a verification
+flight, a bring-up probe, an A/B. Not each `pytest` run; CI already reports those.
+
+**How:** `./scripts/flight_report.sh` (it runs `scripts/flight_report.py` inside the
+`drone-sim/ros2` image, which has the bag reader and ffmpeg; light, no carbonite turn).
+
+```
+./scripts/flight_report.sh --title "…" --purpose "what this test was for" \
+    --notes out/<test>/notes.json --out out/reports/YYYY-MM-DD-<slug>.html \
+    "seed 1=out/<test>/seed1" "seed 2=out/<test>/seed2"
+```
+
+Each run directory needs what `run_scenario.py` writes (`*-run.json`), and, so the report is
+complete, the MCAP bag directory, `chase.mp4` and `px4.log`. **Copy them into the run directory
+before the next flight overwrites them**: `out/<scenario>-seed<N>*` is rewritten by every
+flight of that seed.
+
+**What the page carries, per run:** a **highlighted verdict** (PASS green, FAIL red, VOID amber)
+and the reason **why**; tiles (waypoints, wall time, pose split, seed, final PX4 height,
+`world_cvars`); a diagram of the mission states, coloured to where the run ended; PX4's estimated
+height over time; six chase-video frames at 960 px; and PX4's warnings. A conclusion sits on top.
+**Every frame is clickable:** it opens full screen with left/right buttons (and arrow keys) that
+step through every frame on the page, zoom by wheel, double-click or +/− up to 8×, drag to pan
+while zoomed, `0` to fit, Esc to close. Zooming in is how you check a detail the thumbnail
+hides, such as what the aircraft is resting on.
+
+**The "why" is yours, and it is required.** `--notes` is JSON,
+`{"summary": "…", "runs": {"<label>": "why …"}}`. The runner's failure reason says *what* ended
+the run ("timeout in state land"), not *why*, and a report that only repeats it does not meet
+this rule. Ground each note in what the page shows. Seed 2 on 2026-12-21 is why this matters:
+its video was read as "traffic", and only its altitude trace showed what was actually wrong.
+
+**Look at the rendered page before quoting it.** A screenshot is one command:
+`docker run --rm -v <dir>:/r zenika/alpine-chrome --no-sandbox --headless --window-size=1100,5200
+--screenshot=/r/shot.png file:///r/report.html`. Then link it from the worklog.
+
+**Share it in the conversation, every time** *(owner, 2026-12-22: "always share the report as
+artifact or downloadable html here")*. Publish it as an artifact where the tool allows (private by
+default; a report's `--title` is a two-to-four-word name, because that is the artifact's name in
+the gallery), and/or send the HTML file itself. A path on the operator's disk is not sharing it:
+they may be reading from another device.
 
 ## Adapting upstream code & version pinning
 

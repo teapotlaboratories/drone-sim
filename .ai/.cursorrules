@@ -23,9 +23,9 @@ rosbags, QGC, logs, nvidia-smi) needs no permission.
 
 Know the traps before debugging:
 The control interface is ROS 2 only (px4_msgs over uXRCE-DDS); AirSim RPC is for simulator
-concerns and MAVLink is how PX4 and the renderer agree on physics. Lockstep is dead code in
-Cosys-AirSim — "LockStep": true is silently ineffective, so nothing is deterministic and no
-timing number may be quoted as reproducible. A stale PX4 EKF origin makes the vehicle report
+concerns and MAVLink is how PX4 and the renderer agree on physics. Lockstep is on (SIM-60)
+but binds only AirSim and PX4; the ROS 2 controller is wall-clocked, so nothing is deterministic
+and no timing number may be quoted as reproducible. A stale PX4 EKF origin makes the vehicle report
 tens of metres of altitude while grounded and looks exactly like a control bug; sim_up.sh
 verifies and repairs it, and an unrepairable run is VOID, not FAIL. Frames are NWU, not ENU.
 Unreal de-duplicates plugins by name+version, so a stale copy under Plugins/ silently wins —
@@ -50,6 +50,7 @@ ROS 2 Jazzy everywhere, Cosys-AirSim pinned by SHA (tag 5.8-v4.0.0) against UE5.
 engine image pinned by digest. Lock every version in versions.lock before writing code.
 
 Verify by running it, end to end:
+Every simulator test gets an HTML report (added 2026-12-21): flights, gates, sorties, verification flights, bring-up probes. Generate it with ./scripts/flight_report.sh --notes …: a highlighted PASS / FAIL / VOID per run, WHY in your own words (not just the runner's reason), a diagram, PX4's altitude trace and chase frames. Look at the rendered page before quoting it, then share the report itself in the conversation every time (artifact or HTML file, never only a path). See AGENTS.md → Every simulator test gets an HTML report.
 A green colcon build or a node correct in isolation is not a working flight — the aircraft
 (sim or real) is the only real client. Bring the stack up with ./scripts/sim_up.sh, exercise
 the full ROS 2 graph on a seeded scenario, and record the evidence (MCAP bag, metric table,
@@ -62,12 +63,8 @@ commit messages (no "Co-Authored-By:" an AI model/tool, no "Generated with ..." 
 session-link trailers), pull requests, code comments, docs, or any file. Write everything
 as a normal human contributor would; keep authorship as the configured git user only.
 
-No committing or pushing during Pacific work hours:
-Never git commit or git push Mon-Fri 08:00-18:00 America/Los_Angeles (check with
-TZ=America/Los_Angeles date). Keep changes in the working tree only (staging is fine);
-commit and push off-hours, when commit dates are naturally correct — never back-date or
---amend/--date a timestamp to dodge the window. An explicit request to commit or push now
-overrides the window.
+Commit timestamps: there is no time-of-day window for commits (removed 2026-12-22).
+Never back-date or --amend/--date a commit's timestamp.
 
 Code changes go through a pull request:
 Feature/code changes branch off main and land through a PR; doc-only changes may go
