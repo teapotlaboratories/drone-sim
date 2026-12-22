@@ -114,8 +114,14 @@ footer{margin-top:70px;border-top:3px solid var(--ink);padding-top:16px;font-fam
 <h2>Worklogs</h2>
 
 <div class="grid g2">
+  <a class="card" href="2026-12-22-harness-stress-test.html">
+    <span class="k">2026-12-22 · harness · newest</span>
+    <h3>Harness stress test</h3>
+    <p>A 10-seed CitySample gate (9 PASS, 1 VOID, scored correctly) and two fault cases. Six harness defects found and fixed, among them a teardown check that could never see a running Python runner. One real defect: a race in AirSim&rsquo;s pause timer that can freeze lockstep for good (SIM-67).</p>
+    <div class="tags"><span class="pill p-ok">9 PASS, 1 VOID</span><span class="pill p-warn">6 harness fixes</span><span class="pill p-stop">SIM-67</span></div>
+  </a>
   <a class="card" href="2026-12-22-sim63-parked-vehicles-off.html">
-    <span class="k">2026-12-22 · SIM-63 · newest</span>
+    <span class="k">2026-12-22 · SIM-63</span>
     <h3>Empty streets, green gate</h3>
     <p>CitySample&rsquo;s parked vehicles switched off as well as its moving traffic: seed&nbsp;2 lands for the first time since September, and gate seeds 1&ndash;3 all pass <strong>2/2</strong>. The cost is empty streets during scenario flights.</p>
     <div class="tags"><span class="pill p-ok">seeds 1–3 2/2</span><span class="pill p-warn">empty streets</span></div>

@@ -4433,6 +4433,43 @@ takeoff case has a different root (the two failures are 2 of 7, so the rate is l
 
 ---
 
+## `SIM-67` — lockstep can freeze the simulator for good: a race in AirSim's pause timer
+
+**Status:** 🔴 **OPEN, filed 2026-12-22 — found by the harness stress test.** Affects every
+bring-up and flight now that `LockStep: true` is the default (SIM-60).
+
+**Symptom.** A bring-up dies with `no finite EKF origin appeared -- /fmu/out silent`. Twice in the
+stress test's 12 bring-ups (gate seed 4; the forced-abort fault case), and once in SIM-59 (the
+original "lockstep stalls bring-up"). The fault case kept the logs: PX4 starts healthy (home set,
+"Ready for takeoff!" at +4 s), then from **+12 s** logs `simulator_mavlink poll timeout` 150 times,
+and its DDS client never creates a topic (a healthy bring-up does at about +13 s). AirSim logged
+"Enabling lockstep mode" once and **never** "resetting lock step mode", so its documented 1 s
+recovery never ran: the update loop had stopped completely. Evidence
+`out/stress-20261222/faults/abort-seed3/{px4,unreal}.log`.
+
+**Cause, from source.** `AirLib/include/common/common_utils/ScheduledExecutor.hpp:54-70`, no lock:
+
+```
+pause(bool p)         { paused_ = p;  pause_period_start_ = 0; }          // PX4's reply, mavlink thread
+pauseForTime(double s){ pause_period_start_ = nanos(); pause_period_ = s; paused_ = true; }  // physics thread
+```
+
+`sendHILSensor` calls `pauseForTime(1)` on the physics thread; PX4's actuator reply calls
+`pause(false)` from the MAVLink thread (`MavLinkMultirotorApi.hpp:1628`). If the reply lands between
+`pauseForTime`'s first and last store, the result is `paused_ = true` with `pause_period_start_ = 0`,
+and the executor only ever unpauses through that timer (`:190`). Physics stops, no sensor message
+goes out, PX4 never replies again: a permanent deadlock. Lockstep-only; the window is open on every
+step, though bring-up's timing jitter makes it likeliest there.
+
+**Options.** (1) A vendor patch making `pause` / `pauseForTime` / `continueForTime` and the timer
+check atomic under one small mutex (a header, so it compiles into the plugin; it must not take
+`mutex_`, which the physics callback already holds when it calls `pauseForTime`); verify with many
+bring-ups. (2) Until then, set `LockStep: false` again: the A/B showed no flight difference.
+(3) A bring-up watchdog that restarts on this signature: treats the symptom only. Report upstream
+either way.
+
+---
+
 ## `SIM-66` — confirm a scenario's `world_cvars` were actually applied by Unreal
 
 **Status:** 🔵 **OPEN, filed 2026-12-22.** From the PR 72 review.
@@ -4454,7 +4491,16 @@ small plugin-side RPC that reads a console variable.
 
 ## `SIM-64` — `sim_up.sh --down` called from a wrapper script flags the wrapper itself
 
-**Status:** 🔵 **OPEN, filed 2026-12-22.** Seen in six teardowns on 2026-12-21/22.
+**Status:** ✅ **FIXED 2026-12-22, by the harness stress test.** Reproduced: what matched was the
+agent's own tool shell, `bash -c "<command mentioning sim_up.sh>"`, which is not an ancestor when
+`carb` runs the job outside its process tree. The check now matches the SCRIPT a process runs
+(the interpreter's first non-option argument), not any mention, and skips `-c` shells. The same
+test found the opposite bug: `/proc/<pid>/exe` resolves to `python3.12`, which the filter did not
+accept, so a running `run_gate.py` or `run_scenario.py` had never been detected at all. The scan is
+now `find_runners()`, tested against five real processes in `tests/test_teardown_runner_check.py`,
+and the report names what it matched.
+
+Seen in six teardowns on 2026-12-21/22.
 
 When a script runs a flight and then calls `./scripts/sim_up.sh --down`, the "detached bring-up /
 runner" check reports that script as `STILL RUNNING` and exits 1 ("TEARDOWN INCOMPLETE"), although
