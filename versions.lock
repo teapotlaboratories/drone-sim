@@ -652,9 +652,9 @@ renderer:
         4/4 with a clean landing; SIM-58 forced failure 8/8.
       lockstep: >-
         4.0.0 makes LockStep real (upstream issue 129) and the stack STALLED with it on: PX4
-        logged simulator_mavlink poll timeouts forever and /fmu/out stayed silent. settings.json
-        now says LockStep false, which is how every earlier flight actually ran. Making lockstep
-        work is SIM-60.
+        logged simulator_mavlink poll timeouts forever and /fmu/out stayed silent. It was not
+        reproduced in SIM-60's 8 lockstep bring-ups; settings.json says LockStep TRUE since
+        SIM-60 (owner's choice), flown 2/2 with no in-flight lockstep reset.
       released: 2026-12-05   # upstream built Linux against UE 5.8.2
       why: >-
         Fixes PX4 lockstep being cleared when the connection opens (upstream issue 129) -- the
