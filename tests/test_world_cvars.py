@@ -66,3 +66,36 @@ def test_sim_up_refuses_cvars_that_would_be_shell_syntax(bad):
     """The value is pasted into a `bash -lc` string in another container."""
     rc, out = _sim_up_parse(["--cvar", bad])
     assert rc == 1 and out.startswith("DIE:"), (bad, out)
+
+
+def test_python_and_sim_up_accept_and_refuse_the_same_values():
+    """world_cvar_args checks at load what sim_up.sh would refuse at bring-up."""
+    for pair in ["a.b=1", "MassTraffic.NumTrafficVehiclesScale=0", "c=2.5"]:
+        assert rs.CVAR_RE.fullmatch(pair) and _sim_up_parse(["--cvar", pair])[0] == 0
+    for pair in ["x=1;echo", "x=$HOME", "x=a b", "x=a:b", "x=", "=1"]:
+        assert not rs.CVAR_RE.fullmatch(pair) and _sim_up_parse(["--cvar", pair])[0] == 1
+
+
+def test_a_value_sim_up_would_refuse_is_a_config_error_at_load():
+    with pytest.raises(ValueError):
+        rs.world_cvar_args({"world_cvars": {"r.Foo": "a b"}})
+
+
+def test_the_running_renderer_cvars_are_read_back_from_its_command():
+    cmd = ('["bash","-lc","UnrealEditor /world/CitySample.uproject -game -settings=/settings.json '
+           "'-ini:Engine:[ConsoleVariables]:MassTraffic.NumTrafficVehiclesScale=0' "
+           "'-ini:Engine:[ConsoleVariables]:a.b=1'\"]")
+    assert sorted(rs.CVAR_ARG_RE.findall(cmd)) == ["MassTraffic.NumTrafficVehiclesScale=0", "a.b=1"]
+
+
+def test_a_reused_stack_without_the_scenario_cvars_is_refused(monkeypatch):
+    """The SIM-62 failure must not come back through --no-restart / --reuse."""
+    sc = {"world_cvars": {"MassTraffic.NumTrafficVehiclesScale": 0}}
+    monkeypatch.setattr(rs, "running_world_cvars", lambda: [])
+    with pytest.raises(rs.WorldMismatchError):
+        rs.assert_reused_stack_cvars(sc)
+    assert rs.assert_reused_stack_cvars(sc, force=True) == []
+    monkeypatch.setattr(rs, "running_world_cvars", lambda: ["MassTraffic.NumTrafficVehiclesScale=0"])
+    assert rs.assert_reused_stack_cvars(sc) == ["MassTraffic.NumTrafficVehiclesScale=0"]
+    monkeypatch.setattr(rs, "running_world_cvars", lambda: None)      # docker cannot answer
+    assert rs.assert_reused_stack_cvars(sc) is None

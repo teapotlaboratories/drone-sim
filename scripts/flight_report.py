@@ -39,28 +39,61 @@ def esc(s):
     return html.escape(str(s), quote=True)
 
 
-def find_bag(run_dir):
-    for meta in sorted(glob.glob(os.path.join(run_dir, "*", "metadata.yaml"))):
-        return os.path.dirname(meta)
-    return None
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+# A file in out/ written this long after the run record belongs to a LATER flight of the same
+# tag: out/<scenario>-seed<N>* is rewritten by every flight of that seed.
+SAME_RUN_SLACK_S = 120
 
 
-def find_video(run_dir):
-    for pat in ("chase.mp4", "*-chase.mp4"):
-        hits = sorted(glob.glob(os.path.join(run_dir, pat)))
-        if hits:
-            return hits[0]
-    return None
+def run_tag(run):
+    return f"{run.get('scenario', 'scenario')}-seed{run.get('seed', '?')}"
+
+
+def _same_run(path, run_mtime):
+    return run_mtime is None or os.path.getmtime(path) <= run_mtime + SAME_RUN_SLACK_S
+
+
+def find_evidence(run_dir, run, run_mtime):
+    """(bag_dir, video, notes) for THIS run, never "the first file that sorts".   (review, PR 71)
+
+    Looked up by the run's own tag: first in RUN_DIR (where a tester copies them), then where
+    run_scenario.py itself writes them (<repo>/out/<tag>, and the run record's chase_video) --
+    the latter accepted only if not written after the run record, i.e. not by a later flight.
+    """
+    tag, notes = run_tag(run), []
+    bag = None
+    for cand in (os.path.join(run_dir, tag), os.path.join(REPO, "out", tag)):
+        if os.path.exists(os.path.join(cand, "metadata.yaml")):
+            if cand.startswith(run_dir) or _same_run(os.path.join(cand, "metadata.yaml"), run_mtime):
+                bag = cand
+                break
+            notes.append(f"bag {cand} is from a later flight of {tag}; not used")
+    video = None
+    for cand in (os.path.join(run_dir, "chase.mp4"), os.path.join(run_dir, f"{tag}-chase.mp4"),
+                 run.get("chase_video") or ""):
+        if cand and os.path.exists(cand):
+            if cand.startswith(run_dir) or _same_run(cand, run_mtime):
+                video = cand
+                break
+            notes.append(f"video {cand} is from a later flight of {tag}; not used")
+    return bag, video, notes
 
 
 def read_bag(bag):
     """PX4 local position and arming, in PX4 time from arming. None if unreadable."""
     try:
+        return _read_bag(bag)
+    except Exception as exc:            # a truncated or foreign bag must not sink the batch
+        return {"pts": [], "armed": False, "error": f"{type(exc).__name__}: {exc}"}
+
+
+def _read_bag(bag):
+    try:
         import rosbag2_py
         from rclpy.serialization import deserialize_message
         from rosidl_runtime_py.utilities import get_message
     except ImportError:
-        return None
+        return {"pts": [], "armed": False, "error": "no ROS 2 bag reader (run via flight_report.sh)"}
     r = rosbag2_py.SequentialReader()
     r.open(rosbag2_py.StorageOptions(uri=bag, storage_id="mcap"),
            rosbag2_py.ConverterOptions("cdr", "cdr"))
@@ -73,7 +106,7 @@ def read_bag(bag):
             m = deserialize_message(data, get_message(types[topic]))
             (lp if topic.endswith("position") else st).append(m)
     if not lp:
-        return None
+        return {"pts": [], "armed": False, "error": "no /fmu/out/vehicle_local_position in the bag"}
     armed = next((m for m in st if m.arming_state == 2), None)
     t0 = (armed.armed_time or armed.timestamp) if armed else lp[0].timestamp
     pts = [((m.timestamp - t0) / 1e6, -m.z, m.vz) for m in lp]   # NED z -> height up
@@ -103,13 +136,37 @@ def frames(video, n=6, width=960):
     return out, dur
 
 
-def verdict_of(run):
+def verdict_of(run, scenario=None):
+    """(verdict, reason). VOID first: no record, or a run the harness voided, is the
+    instrument's or the environment's, never the stack's (VOID != FAIL). Otherwise the GATE'S
+    OWN rule, run_gate.check_run, not the controller's `outcome` label.         (review, PR 71)
+    Collisions are passed as 0 because run_scenario.py does not measure them -- the report says
+    so on the page rather than implying they were checked."""
+    if run.get("_missing"):
+        return "VOID", "no run record found in the run directory"
     o = (run.get("outcome") or "").lower()
-    if o == "success":
-        return "PASS"
     if o in ("void", "voided") or run.get("void_reason"):
-        return "VOID"
-    return "FAIL"
+        return "VOID", run.get("void_reason") or "voided by the harness"
+    ok, why = _check_run()(run, scenario or {}, 0)
+    return ("PASS", "") if ok else ("FAIL", why)
+
+
+def _check_run():
+    import importlib.util
+    import sys as _sys
+    _sys.path.insert(0, os.path.join(REPO, "scripts"))
+    spec = importlib.util.spec_from_file_location("run_gate", os.path.join(REPO, "scripts", "run_gate.py"))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod.check_run
+
+
+def load_scenario(name):
+    path = os.path.join(REPO, "scenarios", f"{name}.yaml")
+    if not name or not os.path.exists(path):
+        return {}
+    import yaml
+    return yaml.safe_load(open(path)) or {}
 
 
 def end_state(run, verdict):
@@ -149,7 +206,7 @@ def state_diagram(run, verdict):
 
 
 def altitude_svg(bag):
-    if not bag or not bag["pts"]:
+    if not bag or not bag.get("pts"):
         return '<p class="muted">No bag, so no altitude trace.</p>'
     pts = bag["pts"]
     W, H, L, B = 960, 260, 52, 30
@@ -193,18 +250,20 @@ def _ticks(lo, hi, n=5):
     return out
 
 
-def px4_warnings(run_dir):
+def px4_warnings(run_dir, limit=20):
+    """Every unique WARN/ERROR with its count, in order of first appearance. Nothing is dropped
+    by content: `poll timeout` is the lockstep-stall signature settings.json tells readers to
+    look for, and a cap on the first N hid late-flight warnings.                (review, PR 71)"""
     p = os.path.join(run_dir, "px4.log")
     if not os.path.exists(p):
-        return []
-    seen, out = set(), []
+        return None
+    counts = {}
     for line in open(p, errors="replace"):
-        if ("WARN" in line or "ERROR" in line) and "poll timeout" not in line:
+        if "WARN" in line or "ERROR" in line:
             msg = line.split("]", 2)[-1].strip() if "]" in line else line.strip()
-            if msg not in seen:
-                seen.add(msg)
-                out.append(msg)
-    return out[:8]
+            counts[msg] = counts.get(msg, 0) + 1
+    items = list(counts.items())
+    return items if len(items) <= limit else items[:limit // 2] + [("…", 0)] + items[-limit // 2:]
 
 
 CSS = """
@@ -340,25 +399,30 @@ def main():
         label, _, d = spec.partition("=")
         if not d:
             sys.exit(f"bad run spec {spec!r}: want LABEL=RUN_DIR")
+        d = os.path.abspath(d)
         jf = sorted(glob.glob(os.path.join(d, "*-run.json")))
-        run = json.load(open(jf[0])) if jf else {"outcome": "no run.json", "failure_reason": "no run record found"}
-        verdict = verdict_of(run)
+        if len(jf) > 1:
+            sys.exit(f"{d} holds {len(jf)} run records; give each run its own directory")
+        run = json.load(open(jf[0])) if jf else {"_missing": True}
+        run_mtime = os.path.getmtime(jf[0]) if jf else None
+        verdict, gate_reason = verdict_of(run, load_scenario(run.get("scenario", "")))
         verdicts.append(verdict)
-        bag_dir = find_bag(d)
+        bag_dir, video, ev_notes = find_evidence(d, run, run_mtime) if jf else (None, None, [])
         bag = read_bag(bag_dir) if bag_dir else None
-        shots, vdur = frames(find_video(d))
-        auto = (f"The runner reports: {run.get('failure_reason')}." if run.get("failure_reason")
-                else "The runner reports success: every waypoint reached and the landing completed."
+        shots, vdur = frames(video)
+        auto = (f"The gate's check says: {gate_reason}." if gate_reason
+                else "The gate's check passes: every waypoint reached within the accept radius."
                 if verdict == "PASS" else "")
         why = run_notes.get(label)
         rows.append(f'<tr><td>{esc(label)}</td><td><span class="badge {verdict}">{verdict}</span></td>'
                     f'<td>{esc(run.get("waypoints_reached", "?"))}/{esc(run.get("waypoints_total", "?"))}</td>'
-                    f'<td>{esc(run.get("wall_seconds", "?"))} s</td><td>{esc(run.get("failure_reason") or "—")}</td></tr>')
+                    f'<td>{esc(run.get("wall_seconds", "?"))} s</td><td>{esc(gate_reason or "—")}</td></tr>')
         tiles = [("waypoints", f'{run.get("waypoints_reached", "?")}/{run.get("waypoints_total", "?")}'),
                  ("wall time", f'{run.get("wall_seconds", "?")} s'),
                  ("max pose split", f'{run.get("max_pose_split_m", "?")} m'),
-                 ("seed", run.get("seed", "?"))]
-        if bag and bag["pts"]:
+                 ("seed", run.get("seed", "?")),
+                 ("collisions", "not measured (gate witness only)")]
+        if bag and bag.get("pts"):
             tiles.append(("end height (PX4)", f'{bag["pts"][-1][1]:+.2f} m'))
         if run.get("world_cvars"):
             tiles.append(("world_cvars", ", ".join(f"{k}={v}" for k, v in run["world_cvars"].items())))
@@ -380,7 +444,16 @@ def main():
         else:
             sec.append('<p class="muted">No chase video in this run directory.</p>')
         if warns:
-            sec.append("<h3>PX4 warnings and errors, whole log</h3><p class=\"muted\">Includes start-up: the \"Preflight Fail\" lines before the sensors arrive are normal.</p><ul class=\"warn\">" + "".join(f"<li>{esc(w)}</li>" for w in warns) + "</ul>")
+            sec.append("<h3>PX4 warnings and errors, whole log</h3><p class=\"muted\">Every unique message with its count. "
+                       "\"Preflight Fail\" lines before the sensors arrive are normal; endless <code>poll timeout</code>s after "
+                       "\"Enabling lockstep mode\" are the lockstep stall.</p><ul class=\"warn\">"
+                       + "".join(f"<li>{esc(w)}{f' &times;{n}' if n > 1 else ''}</li>" for w, n in warns) + "</ul>")
+        elif warns is None:
+            sec.append('<p class="muted">No px4.log in the run directory (copy it with <code>docker logs -t sim-px4</code> before teardown).</p>')
+        if bag and bag.get("error"):
+            sec.append(f'<p class="muted">Bag not read: {esc(bag["error"])}</p>')
+        for n in ev_notes:
+            sec.append(f'<p class="muted">{esc(n)}</p>')
         sec.append(f'<p class="muted">Evidence: <code>{esc(d)}</code></p></section>')
         sections.append("".join(sec))
 
@@ -392,8 +465,8 @@ def main():
 <style>{CSS}</style></head><body><div class="wrap">
 <span class="eyebrow">Test report &middot; {dt.datetime.now(dt.timezone.utc):%Y-%m-%d %H:%M} UTC &middot; {esc(tally)}</span>
 <h1>{esc(a.title)}</h1><p>{esc(a.purpose)}</p>
-{f'<div class="why {"PASS" if "FAIL" not in verdicts else "FAIL"}"><b>CONCLUSION</b>{esc(summary)}</div>' if summary else ''}
-<div class="tw"><table><thead><tr><th>Run</th><th>Verdict</th><th>Waypoints</th><th>Wall</th><th>Runner's reason</th></tr></thead>
+{f'<div class="why {"FAIL" if "FAIL" in verdicts else "VOID" if "VOID" in verdicts else "PASS"}"><b>CONCLUSION</b>{esc(summary)}</div>' if summary else ''}
+<div class="tw"><table><thead><tr><th>Run</th><th>Verdict</th><th>Waypoints</th><th>Wall</th><th>Gate's reason</th></tr></thead>
 <tbody>{''.join(rows)}</tbody></table></div>
 {''.join(sections)}
 <footer>Generated by <code>scripts/flight_report.py</code>. A FAIL is the stack's fault; a VOID is the environment's or

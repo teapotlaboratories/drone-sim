@@ -53,7 +53,9 @@ in [`.ai/AGENTS.md`](.ai/AGENTS.md).
    **Every flight test records the chase camera and reports a command the operator can run
    themselves** *(added 2026-08-13)*: `./scripts/sim_up.sh --display` then
    `SIM_CHASE_VIDEO=1 python3 scripts/run_scenario.py … --no-restart`, quoted literally in
-   the report. Vehicle cameras can never show the aircraft, and this project has twice been
+   the report. A scenario with `world_cvars:` (every CitySample one) needs the same values on
+   `sim_up.sh`, e.g. `--cvar MassTraffic.NumTrafficVehiclesScale=0`; the runner refuses a
+   reused stack without them. Vehicle cameras can never show the aircraft, and this project has twice been
    wrong in a way only the video caught. If a run cannot record it, say so — do not omit it. A seed sets the
    **spawn pose only**, so a gate run is not "varied conditions"; `run_gate.py`'s **VOID ≠
    FAIL** scoring is load-bearing. If you can't verify, say so and name the blocker.

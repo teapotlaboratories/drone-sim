@@ -653,7 +653,7 @@ renderer:
       lockstep: >-
         4.0.0 makes LockStep real (upstream issue 129) and the stack STALLED with it on: PX4
         logged simulator_mavlink poll timeouts forever and /fmu/out stayed silent. It was not
-        reproduced in SIM-60's 8 lockstep bring-ups; settings.json says LockStep TRUE since
+        reproduced in SIM-60's 9 lockstep bring-ups (2 probes, 7 gate flights); settings.json says LockStep TRUE since
         SIM-60 (owner's choice), flown 2/2 with no in-flight lockstep reset.
       released: 2026-12-05   # upstream built Linux against UE 5.8.2
       why: >-

@@ -4500,7 +4500,7 @@ from the number. Re-enabling it also exercises the re-cut 0006, which so far has
 
 ## `SIM-60` — make PX4 lockstep work, now that Cosys-AirSim 4.0.0 really enables it
 
-**Status:** ✅ **DONE 2026-12-21 — `LockStep: true` is the default.** The owner chose it after
+**Status:** ✅ **DONE 2026-12-21 — `LockStep: true` is the default** (worklogs `2026-12-21-sim60-lockstep.md` and `2026-12-22-sim60-lockstep-ab-and-default.md`). The owner chose it after
 the A/B below (*"I do want lock step to be on"*). What it gives and does not: AirSim and PX4 on
 one clock, with no in-flight resets in any flight; it does not make runs repeatable, because the
 controller is wall-clocked. Running the ROS 2 graph on sim time would be a separate ticket.
