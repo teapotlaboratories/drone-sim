@@ -64,7 +64,9 @@ If you supply a `.uproject`, supply a scenario for it. Copy `square-10m.yaml` an
   renderer's own command line and **refuses** a stack started without them (or with others);
   bring it up with the same `--cvar`s, or pass `--force-world`. Every CitySample scenario sets
   `MassTraffic.NumTrafficVehiclesScale: 0`: its moving traffic does not see the aircraft, and
-  in the SIM-60 A/B a car drove into it at seed 1's spawn point (`SIM-62`).
+  in the SIM-60 A/B a car drove into it at seed 1's spawn point (`SIM-62`). They also set
+  `MassTraffic.NumParkedVehiclesScale: 0`: seed 2 landed against a parked truck the physics does
+  not take as ground, in every gate from 2026-09-01 (`SIM-63`).
 
 ## What a seed actually controls — read this before quoting a success rate
 

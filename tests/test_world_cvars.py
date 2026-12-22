@@ -29,15 +29,18 @@ def test_malformed_world_cvars_are_refused(bad):
         rs.world_cvar_args(bad)
 
 
-def test_every_citysample_scenario_switches_moving_traffic_off():
-    """The traffic is what lost 4 of 8 gate flights in the SIM-60 A/B, on both sides alike."""
+def test_every_citysample_scenario_switches_moving_and_parked_vehicles_off():
+    """Moving traffic hit seed 1 at the spawn point (SIM-62); a parked truck stopped seed 2's
+    landing in every gate from 2026-09-01 (SIM-63)."""
     found = 0
     for p in sorted((REPO / "scenarios").glob("*.yaml")):
         sc = yaml.safe_load(p.read_text())
         if "CitySample" not in str(sc.get("world", "")):
             continue
         found += 1
-        assert (sc.get("world_cvars") or {}).get("MassTraffic.NumTrafficVehiclesScale") == 0, p.name
+        cv = sc.get("world_cvars") or {}
+        assert cv.get("MassTraffic.NumTrafficVehiclesScale") == 0, p.name
+        assert cv.get("MassTraffic.NumParkedVehiclesScale") == 0, p.name
     assert found >= 4
 
 
