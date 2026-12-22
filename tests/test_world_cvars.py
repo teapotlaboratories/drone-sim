@@ -102,3 +102,4 @@ def test_a_reused_stack_without_the_scenario_cvars_is_refused(monkeypatch):
     assert rs.assert_reused_stack_cvars(sc) == ["MassTraffic.NumTrafficVehiclesScale=0"]
     monkeypatch.setattr(rs, "running_world_cvars", lambda: None)      # docker cannot answer
     assert rs.assert_reused_stack_cvars(sc) is None
+

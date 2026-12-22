@@ -60,13 +60,20 @@ If you supply a `.uproject`, supply a scenario for it. Copy `square-10m.yaml` an
 - **`spawn:` and `origin_geopoint:`** — where the vehicle starts and where the world sits on Earth.
 - **`tolerances.state_timeout_s`** — a bigger world streams for longer.
 - **`world_cvars:`** — Unreal console variables the world reads at level load, passed to
-  `sim_up.sh --cvar` at bring-up. Under `--no-restart` / `--reuse` the runner reads the running
-  renderer's own command line and **refuses** a stack started without them (or with others);
-  bring it up with the same `--cvar`s, or pass `--force-world`. Every CitySample scenario sets
-  `MassTraffic.NumTrafficVehiclesScale: 0`: its moving traffic does not see the aircraft, and
-  in the SIM-60 A/B a car drove into it at seed 1's spawn point (`SIM-62`). They also set
-  `MassTraffic.NumParkedVehiclesScale: 0`: seed 2 landed against a parked truck the physics does
-  not take as ground, in every gate from 2026-09-01 (`SIM-63`).
+  `sim_up.sh --cvar` at bring-up. Nothing yet confirms Unreal APPLIED them (it ignores an unknown
+  name silently): `SIM-66`. The evidence that these two work is the flights themselves. Under
+  `run_scenario.py --no-restart` or `run_gate.py --reuse` it also reads the running renderer's
+  command line and refuses a stack started without them; its message prints the exact
+  `sim_up.sh` command to use. Every CitySample scenario sets two:
+  - `MassTraffic.NumTrafficVehiclesScale: 0` (`SIM-62`). Moving cars do not see the aircraft; in
+    the SIM-60 A/B one drove into it at seed 1's spawn point, on both sides alike.
+  - `MassTraffic.NumParkedVehiclesScale: 0` (`SIM-63`). Seed 2's landing point sits against a
+    parked truck. The rendered aircraft stops against it, but AirSim's physics does not take a
+    vehicle's side as ground, so the simulated aircraft sank through the road and the landing
+    timed out in every CitySample gate from 2026-09-01. With both off, seeds 1–3 fly 2/2.
+  The cost is empty streets during scenario flights; flying CitySample by hand with `sim_up.sh`
+  keeps both kinds of car. The physics fault itself is not fixed (`SIM-44`, `SIM-27`): a landing
+  against anything it does not take as ground still sinks.
 
 ## What a seed actually controls — read this before quoting a success rate
 
