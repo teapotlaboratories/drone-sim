@@ -37,8 +37,7 @@ only that run-time copy.
   to **1.15 of 255**; drop them and the capture renders with global illumination and
   reflections forced off. They cost ~8.6% RGB and ~10% LiDAR throughput. Root cause:
   [`../../docs/worklog/2026-08-03-c11-washout-root-cause.md`](../../docs/worklog/2026-08-03-c11-washout-root-cause.md).
-- **`"LockStep"` is temporarily `false`** (`SIM-67`: a race can freeze bring-up), and `true` again
-  once that is patched (`SIM-60`). It was silently ineffective up to 5.8-v3.4.1 (confirmed
+- **`"LockStep"` is `true`** (`SIM-60`). It was silently ineffective up to 5.8-v3.4.1 (confirmed
   2026-08-01); 5.8-v4.0.0 made it real. It binds AirSim and PX4 to one clock, but the ROS 2
   controller runs on the wall clock, so the stack as a whole runs free-running and every timing number here is
   a free-running number. Never quote a real-time factor from this stack as deterministic.

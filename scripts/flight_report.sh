@@ -29,10 +29,11 @@ ARGS=(); prev=""
 for arg in "$@"; do
   opt=""; val="$arg"
   case "$prev" in
-    --out|--gate|--notes) opt="$prev" ;;
+    --out|--gate|--notes|--soak) opt="$prev" ;;
+    --compare) opt=compare; val="${arg#*=}"; prev="" ;;
     --title|--purpose) ARGS+=("$arg"); prev=""; continue ;;
     *) case "$arg" in
-         --out=*|--gate=*|--notes=*) opt="${arg%%=*}"; val="${arg#*=}" ;;
+         --out=*|--gate=*|--notes=*|--soak=*) opt="${arg%%=*}"; val="${arg#*=}" ;;
          -*) ARGS+=("$arg"); prev="$arg"; continue ;;
          *=*) opt=run; val="${arg#*=}" ;;
        esac ;;

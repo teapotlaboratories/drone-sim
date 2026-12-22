@@ -4435,12 +4435,15 @@ takeoff case has a different root (the two failures are 2 of 7, so the rate is l
 
 ## `SIM-67` — lockstep can freeze the simulator for good: a race in AirSim's pause timer
 
-**Status:** 🔴 **OPEN, filed 2026-12-22 — found by the harness stress test.** Affects every
-bring-up and flight now that `LockStep: true` is the default (SIM-60).
+**Status:** ✅ **FIXED 2026-12-22**, `patches/cosys-airsim/0012-pause-timer-race.patch`; `LockStep: true`
+is the default again. Found by the harness stress test. With the patch, none of the 44 CitySample
+bring-ups that reached lockstep froze; one more failed earlier, from `SIM-68`. No flight yet on the
+rebuilt plugin. Worklog `docs/worklog/2026-12-22-sim67-pause-timer-race.md`. **Still to do:** report it
+upstream (ask the owner first).
 
-**Symptom.** A bring-up dies with `no finite EKF origin appeared -- /fmu/out silent`. Twice in the
-stress test's 12 bring-ups (gate seed 4; the forced-abort fault case), and once in SIM-59 (the
-original "lockstep stalls bring-up"). The fault case kept the logs: PX4 starts healthy (home set,
+**Symptom.** A bring-up dies with `no finite EKF origin appeared -- /fmu/out silent`. Proven once in
+the stress test's 12 bring-ups (the forced-abort fault case). Gate seed 4 failed the same way but kept
+no logs, and may have been `SIM-68`, as may SIM-59's original "lockstep stalls bring-up". The fault case kept the logs: PX4 starts healthy (home set,
 "Ready for takeoff!" at +4 s), then from **+12 s** logs `simulator_mavlink poll timeout` 150 times,
 and its DDS client never creates a topic (a healthy bring-up does at about +13 s). AirSim logged
 "Enabling lockstep mode" once and **never** "resetting lock step mode", so its documented 1 s
@@ -4468,15 +4471,29 @@ pass while waiting. `scripts/lockstep_race_probe.cpp` drives the real header wit
 the upstream one froze in 3 of 3 runs, within 1,000 steps each; with one small mutex over the pause
 state it ran 196,000 steps in 20 s without freezing.
 
-**Interim, 2026-12-22 (owner's choice):** `LockStep: false` in the shipped settings until the patch is
-built and proven over repeated bring-ups; then back to `true`.
+**Fix.** `pause`, `pauseForTime`, `continueForTime` and the timer check share one small mutex. It is
+not `mutex_`, which the physics callback already holds when it calls `pauseForTime`. Lockstep was
+off by default for part of 2026-12-22, until this was built and proven.
 
-**Options.** (1) A vendor patch making `pause` / `pauseForTime` / `continueForTime` and the timer
-check atomic under one small mutex (a header, so it compiles into the plugin; it must not take
-`mutex_`, which the physics callback already holds when it calls `pauseForTime`); verify with many
-bring-ups. (2) Until then, set `LockStep: false` again: the A/B showed no flight difference.
-(3) A bring-up watchdog that restarts on this signature: treats the symptom only. Report upstream
-either way.
+---
+
+## `SIM-68` — AirSim can miss PX4's only heartbeat, and the bring-up never starts
+
+**Status:** ✅ **FIXED 2026-12-22**, `patches/cosys-airsim/0013-listen-before-accept.patch`. Found by
+the bring-up soak for `SIM-67`. 30 of 30 bring-ups were clean with both patches; the stronger proof is the
+probe below. **Still to do:** report it upstream (ask the owner first).
+
+**Symptom.** The same `no finite EKF origin` as `SIM-67`, from another cause. 1 of 15 bring-ups with
+the `SIM-67` patch in place. PX4's *first* sensor read timed out one second after connecting, then
+all 181. AirSim logged "Connected to SITL over TCP" but never "received first heartbeat", so it
+sent no sensor data and lockstep never started. It can happen with lockstep off as well.
+
+**Cause, reproduced.** PX4 sends one heartbeat on connecting (`SimulatorMavlink::send`). AirSim's
+`createMavEthernetConnection` subscribes only after `acceptTcp()` has started the reader, so a
+heartbeat in that gap reaches no handler. `scripts/first_heartbeat_probe.cpp`, on the real MavLinkCom
+library: upstream's order lost 8 of 1,500; subscribing first lost 0 of 7,500.
+
+**Fix.** Subscribe before `acceptTcp()`. Worklog `docs/worklog/2026-12-22-sim67-pause-timer-race.md`.
 
 ---
 

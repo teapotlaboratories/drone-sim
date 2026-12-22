@@ -154,3 +154,31 @@ def test_px4_warnings_read_a_log_file_directly(tmp_path):
     log = tmp_path / "citysample-gate1-seed4-px4.log"
     log.write_text("x WARN  [ekf2] no origin\n")
     assert dict(fr.px4_warnings(str(log))) == {"no origin": 1}
+
+
+def test_soak_draws_recovery_and_freeze_apart(tmp_path):
+    """A bring-up whose timeouts stop is a PASS; one that froze is a FAIL.      (SIM-67)"""
+    line = "2026-12-22T09:32:{:02d}.294293165Z ERROR [simulator_mavlink] {}\n"
+    (tmp_path / "001-px4.log").write_text(line.format(0, "start") + line.format(4, "poll timeout 0, 25")
+                                          + line.format(30, "ready"))
+    (tmp_path / "002-px4.log").write_text("".join(line.format(i, "poll timeout 0, 25") for i in range(0, 30)))
+    (tmp_path / "soak.tsv").write_text(
+        "n\tresult\tup_s\tpoll_timeouts\tlockstep_enabled\tlockstep_resets\tdown_rc\n"
+        "1\tOK\t84\t1\t2\t1\t0\n2\tFROZEN\t200\t30\t1\t0\t0\n3\tFAILED\t9\t0\t0\t0\t0\n4\tOK\t80\t0\t1\t0\t1\n")
+    got = fr.soak_entries(str(tmp_path))
+    assert [e[1] for e in got] == ["PASS", "FAIL", "VOID", "FAIL"]      # 4: teardown left something
+    assert [round(t) for t in got[0][3]] == [4] and round(got[0][4]) == 30
+    html, verdicts = fr.soak_html(str(tmp_path), [f"before={tmp_path}/002-px4.log"], "why")
+    assert "1 of 4 PASS" in html and html.count("stroke:var(--bad)") == 1 + 30 + 30 and len(verdicts) == 4
+
+
+def test_malformed_notes_are_refused_not_dropped(tmp_path, monkeypatch, capsys):
+    """Notes without the "runs" key were ignored, and the report said "no tester note"."""
+    notes = tmp_path / "n.json"
+    notes.write_text('{"batch-1": "why it passed"}')
+    monkeypatch.setattr("sys.argv", ["flight_report.py", "--title", "T", "--purpose", "P",
+                                     "--out", str(tmp_path / "r.html"), "--notes", str(notes), "--soak", str(tmp_path)])
+    with pytest.raises(SystemExit) as e:
+        fr.main()
+    assert e.value.code == 2 and "batch-1" in capsys.readouterr().err
+    assert not (tmp_path / "r.html").exists()

@@ -670,6 +670,10 @@ renderer:
         0001, 0002, 0003 applied unchanged. 0005 re-pathed for the new layout. 0006 re-cut for
         4.0.0's slice sweep: a failed readback is still handed over, emptied, so the slice's
         angles are consumed and the sweep index never goes stale (PR 70 review).
+        0012 added 2026-12-22: makes AirSim's physics pause timer atomic, without which
+        LockStep can freeze bring-up for good (SIM-67).
+        0013 added 2026-12-22: subscribes before accepting PX4's connection, so the one heartbeat
+        PX4 sends is never lost (SIM-68).
     target_engine: UE5.8
     status: LOCKED             # 5.8-v4.0.0 built from the repo AND FLOWN on CitySample (SIM-59)
     decided: 2026-12-21        # first pinned 2026-07-31 at 5.8-v3.4.1; the notes below are that pin's
