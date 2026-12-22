@@ -4461,6 +4461,16 @@ and the executor only ever unpauses through that timer (`:190`). Physics stops, 
 goes out, PX4 never replies again: a permanent deadlock. Lockstep-only; the window is open on every
 step, though bring-up's timing jitter makes it likeliest there.
 
+**A second way in, and a reproduction (2026-12-22).** The timer check reads `pause_period_start_`
+twice. If PX4's reply zeroes it between the reads, `nanos() - 0` looks expired and the loop calls
+`pause(!isPaused())`, which now means *pause*, with no timer left. That window opens on every loop
+pass while waiting. `scripts/lockstep_race_probe.cpp` drives the real header without Unreal or PX4:
+the upstream one froze in 3 of 3 runs, within 1,000 steps each; with one small mutex over the pause
+state it ran 196,000 steps in 20 s without freezing.
+
+**Interim, 2026-12-22 (owner's choice):** `LockStep: false` in the shipped settings until the patch is
+built and proven over repeated bring-ups; then back to `true`.
+
 **Options.** (1) A vendor patch making `pause` / `pauseForTime` / `continueForTime` and the timer
 check atomic under one small mutex (a header, so it compiles into the plugin; it must not take
 `mutex_`, which the physics callback already holds when it calls `pauseForTime`); verify with many
