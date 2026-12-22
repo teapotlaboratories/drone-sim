@@ -26,7 +26,7 @@ Most important rules:
   Observing (telemetry, rosbags, QGC, logs) needs no permission. See
   [AGENTS.md → Never command the real aircraft](AGENTS.md#never-command-the-real-aircraft-without-asking-first).
 - **Know the traps before you debug something that "should work"** — the control interface
-  is ROS 2 only; lockstep is off (it stalls bring-up on Cosys-AirSim 4.0.0, `SIM-60`), so no timing is deterministic; a stale PX4 EKF
+  is ROS 2 only; lockstep is on (`SIM-60`), but the ROS 2 controller runs on the wall clock, so no timing is deterministic; a stale PX4 EKF
   origin looks exactly like a control bug; frames are NWU, not ENU; a stale plugin copy
   under `Plugins/` silently wins, so verify the artifact that *ran*. See
   [AGENTS.md → The simulator, concretely](AGENTS.md#the-simulator-concretely--the-facts-that-cost-days-to-learn).
@@ -53,10 +53,9 @@ Most important rules:
 - **Every feature starts as a documented TODO** in the backlog `docs/todo.md`
   (`SIM-NN` IDs) before you build it, and is marked done when it lands. See
   [AGENTS.md → Plan first](AGENTS.md#plan-first--every-feature-starts-as-a-documented-todo).
-- **Do not commit or push automatically** — only when explicitly asked, and
-  **never during weekday work hours (Mon–Fri 8 AM–6 PM Pacific Time /
-  `America/Los_Angeles`; the machine clock is UTC — convert first); no back-dating to
-  dodge it.** See [AGENTS.md → Committing](AGENTS.md#committing).
+- **Do not commit or push automatically** — only when explicitly asked in that request. No
+  time-of-day window *(removed 2026-12-22)*; never back-date a commit's timestamp. See
+  [AGENTS.md → Committing](AGENTS.md#committing).
 - **No AI attribution anywhere** — not in code comments, docs, commit messages, or
   GitHub PR/issue text. Everything reads as the human owner's work; commits use the
   repo's git identity only. See
@@ -82,6 +81,12 @@ Most important rules:
   "varied conditions"; `run_gate.py`'s **VOID ≠ FAIL** scoring is load-bearing. If you
   can't verify, document why. See
   [AGENTS.md → Verifying changes](AGENTS.md#verifying-changes).
+- **Every simulator test gets an HTML report** *(added 2026-12-21)* — flights, gates,
+  sorties, verification flights, bring-up probes: `./scripts/flight_report.sh` with
+  `--notes`, so each run carries a **highlighted PASS / FAIL / VOID** and **why**, plus a
+  diagram, PX4's altitude trace and chase frames. Look at the rendered page before quoting
+  it, then **share it in the conversation every time**, as an artifact or the HTML file itself,
+  never only a path. See [AGENTS.md → Every simulator test gets an HTML report](AGENTS.md#every-simulator-test-gets-an-html-report).
 - **A substantial port/adaptation ships a code-map doc** — a function-level,
   side-by-side new-code ↔ upstream mapping (`file:line` ↔ `file:line`) + a
   deliberate-divergences section, with every cited line grepped in both trees, never

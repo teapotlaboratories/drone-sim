@@ -4433,6 +4433,54 @@ takeoff case has a different root (the two failures are 2 of 7, so the rate is l
 
 ---
 
+## `SIM-63` — seed 2 never finishes landing: PX4 thinks it is still descending, 25 m underground
+
+**Status:** 🔵 **OPEN, filed 2026-12-21.** From SIM-62's verification.
+
+CitySample gate **seed 2 has failed all three flights today** (SIM-60 A/B lockstep on and off,
+SIM-62 with traffic off), always "timeout in state land" after reaching both waypoints. In the
+SIM-62 run the chase video shows the aircraft resting on the road between two parked cars. PX4's
+own estimate ends at **z = +25.06 m (25 m below the take-off point), still descending at 1.78
+m/s**, so the land detector never fires. It gets there in two steps (the altitude trace in
+`out/reports/2026-12-21-sim62-traffic-off.html`): after the descent it settles about **3 m below**
+take-off for over a minute with no landing declared, and from about 150 s after arming it
+**oscillates and drifts** down to −25 m. Then, at 23:24:12, "High Accelerometer Bias". Seed 1
+ends at z = +0.21 m and still. A displayed vehicle at rest with an estimate that keeps falling is
+the SIM-27 actor/integrator-split family; the run's probe recorded a 0.5 m split, which does not
+explain 25 m. Evidence: `out/sim62/seed2/` (bag, chase, PX4 and Unreal logs). First questions:
+does AirSim's ground truth fall too (physics through the road, a streaming problem like SIM-30),
+or only PX4's estimate (sensors); and what about this spot, between parked cars, makes it
+repeatable.
+
+---
+
+## `SIM-62` — CitySample traffic hits the aircraft, and the gate scores it FAIL
+
+**Status:** ✅ **DONE 2026-12-21, flown.** Owner: *"do the #62 fix"*. Moving
+traffic is switched off for every CitySample scenario: scenarios declare `world_cvars:`,
+`run_scenario.py` passes them to the new `sim_up.sh --cvar NAME=VALUE`, which hands them to Unreal
+as `-ini:Engine:[ConsoleVariables]` overrides before the level loads.
+`MassTraffic.NumTrafficVehiclesScale` is read once, when traffic spawns
+(`Plugins/Traffic/.../MassTrafficVehicleSpawnDataGenerator.cpp:54`), so a console command after
+bring-up would be too late. Parked cars stay. `tests/test_world_cvars.py`.
+
+**Flown 2026-12-21 (owner-approved, SITL), seeds 1–3 with traffic off:** the argument reached
+Unreal's command line in all three. **Seed 1 2/2** (it had failed both A/B flights to a car at
+the spawn point), **seed 3 2/2**, **seed 2 failed again at landing**. Seed 2 was **never
+traffic**: the A/B write-up blamed it on traffic wrongly. It is now `SIM-63`.
+
+In 8 gate flights, 4 were lost to CitySample's traffic, on both sides of the A/B alike. Seed 1: a
+moving car drives into the aircraft at the spawn point, and PX4 logs accelerometer bias, then
+"timeout in state takeoff" (also the first SIM-59 attempt). Seed 2: "timeout in state land",
+first read as traffic and later shown not to be (`SIM-63`). The chase videos are
+in `out/sim60/ab/`. These are the environment, not the stack, yet `run_gate.py` scores them
+**FAIL**, which breaks VOID ≠ FAIL. Options: turn the traffic simulation off in the gate's world
+configuration (cheapest, and the gate is a flight gate, not a traffic test); move the spawns and
+landing points off the roadway; or detect a collision with a moving actor and score it VOID.
+Decide which, then re-fly seeds 1–3.
+
+---
+
 ## `SIM-61` — is the GPU-LiDAR cheap enough to turn back on?
 
 **Status:** ✅ **ANSWERED 2026-12-21 — no, it stays off.** Measured at the SIM-57 view on
@@ -4452,7 +4500,10 @@ from the number. Re-enabling it also exercises the re-cut 0006, which so far has
 
 ## `SIM-60` — make PX4 lockstep work, now that Cosys-AirSim 4.0.0 really enables it
 
-**Status:** 🔵 **OPEN, filed 2026-12-21.** From SIM-59.
+**Status:** ✅ **DONE 2026-12-21 — `LockStep: true` is the default.** The owner chose it after
+the A/B below (*"I do want lock step to be on"*). What it gives and does not: AirSim and PX4 on
+one clock, with no in-flight resets in any flight; it does not make runs repeatable, because the
+controller is wall-clocked. Running the ROS 2 graph on sim time would be a separate ticket.
 
 With `LockStep: true` on 5.8-v4.0.0 the stack stalls at bring-up: AirSim logs "Enabling lockstep
 mode", PX4 connects on 4560 and sets its lockstep start time, then logs
@@ -4471,6 +4522,20 @@ pause flag.
 189.9 s. Lockstep held from arming to landing; its two resets were during bring-up. Pose split
 0.80 m (0.38 m without lockstep), one run each. Left: a repeat flight to show repeatable timing,
 then decide the default.
+
+**Repeat flown 2026-12-21:** 2/2 again, lockstep unbroken in flight. The two flights match in
+**wall** time (landing within 0.12 s) but differ by a steady ~1 s in **PX4** time: the mission
+comes from a ROS 2 node on wall-clock timers, so lockstep (AirSim↔PX4 only) cannot make the run
+repeatable on its own. Pose split 0.80 / 0.66 m with lockstep, 0.38 m in the one run without.
+**Recommendation: keep `LockStep: false` as the default** until the ROS 2 graph runs on sim time
+(new ticket). Awaiting the owner's decision before closing.
+
+**A/B 2026-12-21 (owner: "do a/b"), 8 flights.** Outcomes identical per seed on both sides: seeds
+1 and 2 failed **both ways**, seed 1 to CitySample traffic (`SIM-62`) and seed 2 to a landing
+fault later shown not to be traffic (`SIM-63`); seed 3 and a LiDAR-loaded seed 1 passed both ways. No in-flight lockstep resets or PX4 sensor timeouts in any run, and no
+pose-split effect. The mission is wall-paced (landing at 73.2 s ± 0.1 in every run), and slow
+frames do not slow PX4's clock even without lockstep, because AirSim's physics runs on its own
+3 ms thread. **Recommendation, on evidence: keep `LockStep: false`.**
 
 ---
 

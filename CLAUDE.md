@@ -28,9 +28,8 @@ in [`.ai/AGENTS.md`](.ai/AGENTS.md).
    overrides any default in the harness's own instructions.** Everything reads as the
    owner's work; commits use the repo's git identity only.
 3. **Never `git commit` or `git push` unless asked in that same request** — a prior
-   approval does not carry to the next commit. Also: no commits/pushes Mon–Fri 08:00–18:00
-   Pacific (the box clock is UTC — convert with `TZ=America/Los_Angeles date`); never
-   back-date or `--amend`/`--date` a timestamp to dodge the window.
+   approval does not carry to the next commit. There is no time-of-day window *(removed by
+   the owner 2026-12-22)*; never back-date or `--amend`/`--date` a commit's timestamp.
 4. **`/review <PR#>` must run before any merge**, and its findings addressed; default merge
    is **`--rebase`**, not `--squash`. Code/feature changes → branch + PR; doc-only → may go
    straight to `main`. **That direct push is OWNER-ONLY** *(2026-08-17)*: branch protection
@@ -58,6 +57,13 @@ in [`.ai/AGENTS.md`](.ai/AGENTS.md).
    wrong in a way only the video caught. If a run cannot record it, say so — do not omit it. A seed sets the
    **spawn pose only**, so a gate run is not "varied conditions"; `run_gate.py`'s **VOID ≠
    FAIL** scoring is load-bearing. If you can't verify, say so and name the blocker.
+   **Every simulator test gets an HTML report** *(added 2026-12-21)* — every flight, gate,
+   sortie, verification flight and bring-up probe, generated with `./scripts/flight_report.sh`:
+   a **highlighted PASS / FAIL / VOID per run** and **why** it passed or failed, in your own
+   words via `--notes` (the runner's reason says what timed out, not why), a diagram, PX4's
+   altitude trace and chase-video frames. Look at the rendered page before quoting it, then
+   **share it in the conversation, every time** *(added 2026-12-22)*: publish it as an artifact
+   and/or send the HTML file itself, not just its path. Not each `pytest` run: CI reports those.
 6. **Reproducible as Docker is a project goal** *(added 2026-07-29)* — a fresh machine
    must reach a working stack from the repo alone. Capture what you actually built and
    smoke-tested, not what the reference docs say. The one documented exception is the
@@ -72,8 +78,8 @@ in [`.ai/AGENTS.md`](.ai/AGENTS.md).
    `docs/todo.md` (`SIM-NN` IDs) *before* building — and is marked done when it lands. A
    stale plan is a broken rule, not an untidy one. Keep a worklog as you go for non-trivial
    work, and **never edit, rename or move a worklog that is already written.**
-9. **Know the traps before debugging.** Control is **ROS 2 only**; **lockstep is off** (it stalls
-   bring-up on Cosys-AirSim 4.0.0, `SIM-60`) so nothing is deterministic; a **stale PX4 EKF origin** looks exactly like a control bug
+9. **Know the traps before debugging.** Control is **ROS 2 only**; **lockstep is on** (`SIM-60`) but the
+   ROS 2 controller runs on the wall clock, so nothing is deterministic; a **stale PX4 EKF origin** looks exactly like a control bug
    (and VOIDs the run); frames are **NWU, not ENU**; a stale plugin copy under `Plugins/`
    silently wins, so verify the artifact that *ran*.
 10. **Install into the container, never the host; keep tooling and big data out of `~`.**
