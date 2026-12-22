@@ -5632,7 +5632,7 @@ remains the recommended way to reach it from elsewhere. Two things learned doing
 loopback away — hence the list; and `0.0.0.0` is deliberately not documented as an option,
 because that is how MAVLink 14540 reached the overlay once already. A non-default `WEB_BIND`
 logs a loud three-line warning at bring-up. Verified over netbird: the page loaded from
-`100.127.184.189:8080` connected rosbridge and rewrote its video URLs to the same address.
+`<overlay-ip>:8080` connected rosbridge and rewrote its video URLs to the same address.
 
 **Reproduce:**
 
