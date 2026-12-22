@@ -687,7 +687,8 @@ spawn look like it was ignored.
 
 ## 7. Known limits
 
-- **Lockstep is on, but only between AirSim and PX4** (`SIM-60`); the ROS 2 controller runs on
+- **Lockstep is temporarily off** while `SIM-67` (a freeze at bring-up) is patched. **When on, it
+  is only between AirSim and PX4** (`SIM-60`); the ROS 2 controller runs on
   the wall clock, so **every timing number here is free-running**. Never quote an RTF as
   deterministic. A few "resetting lock step mode" lines at bring-up are normal.
 - **Frame rate is capped by the launch file, not by the hardware.**

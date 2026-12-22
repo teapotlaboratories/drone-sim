@@ -47,6 +47,8 @@
       "UseTcp": true,
       "TcpPort": 4560,
       "_comment_lockstep": [
+        "TEMPORARILY OFF (SIM-67, 2026-12-22): a race in AirSim's pause timer froze 2 of 12",
+        "bring-ups for good. It goes back ON once patched and proven. What follows is SIM-60:",
         "ON (SIM-60, 2026-12-21, the owner's choice). Cosys-AirSim 5.8-v4.0.0 fixed upstream issue",
         "129, so the flag works: AirSim pauses its physics after each HIL_SENSOR until PX4 answers.",
         "Flown in 7 CitySample gate flights with it on: 6 compared against 4 with it off, plus a",
@@ -60,7 +62,7 @@
         "One SIM-59 bring-up stalled with it on and was never reproduced; if /fmu/out stays silent",
         "with endless 'poll timeout's after 'Enabling lockstep mode', that is the case to report."
       ],
-      "LockStep": true,
+      "LockStep": false,
 
       "ControlPortLocal": 14540,
       "ControlPortRemote": 14580,
