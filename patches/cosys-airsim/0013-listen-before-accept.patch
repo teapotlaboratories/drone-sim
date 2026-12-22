@@ -1,0 +1,63 @@
+Listen for PX4 before accepting its connection, so its one heartbeat is never lost. (SIM-68)
+
+AirSim sends no sensor data until it has seen a heartbeat, and PX4 sends exactly one on this link,
+the moment it connects (SimulatorMavlink::send(): "Without this, we get stuck"). But acceptTcp()
+starts the reader and delivery threads, and AirSim subscribed only after it returned. A heartbeat
+delivered inside that gap reaches no handler, PX4 never sends another, and both sides wait for each
+other for good.
+
+Symptom: PX4's FIRST sensor read times out and so does every later one; AirSim logs "Connected to
+SITL over TCP" but never "received first heartbeat"; sim_up.sh reports "no finite EKF origin". It
+does not need lockstep. 1 of 15 bring-ups on 2026-12-22, with 0012 already in place.
+
+The subscription now comes first. acceptTcp() does not clear subscribers, and sensor data still
+waits for connected_, which is set when the whole setup is done. The UDP path keeps upstream's
+order: it has the same gap, but this project does not use it and connectRemoteUdp() starts the
+reader itself.
+
+Reproduce without Unreal or PX4: scripts/first_heartbeat_probe.cpp. Upstream's order lost 8 of
+1500 heartbeats on an idle machine; this order lost 0 of 7500.
+
+--- a/Unreal/Plugins/AirSim/Source/ThirdParty/AirSimAirLib/include/vehicles/multirotor/firmwares/mavlink/MavLinkMultirotorApi.hpp
++++ b/Unreal/Plugins/AirSim/Source/ThirdParty/AirSimAirLib/include/vehicles/multirotor/firmwares/mavlink/MavLinkMultirotorApi.hpp
+@@ -1276,6 +1276,15 @@
+             //connectToVideoServer();
+         }
+ 
++        // start listening to the SITL connection.
++        void listenToSitl()
++        {
++            connection_->subscribe([=, this](std::shared_ptr<mavlinkcom::MavLinkConnection> connection, const mavlinkcom::MavLinkMessage& msg) {
++                unused(connection);
++                processMavMessages(msg);
++            });
++        }
++
+         void createMavEthernetConnection(const AirSimSettings::MavLinkConnectionInfo& connection_info)
+         {
+             close();
+@@ -1294,6 +1303,9 @@
+                 addStatusMessage(msg);
+                 try {
+                     connection_ = std::make_shared<mavlinkcom::MavLinkConnection>();
++                    // Before acceptTcp(), which starts the reader: PX4 sends its one heartbeat the moment it
++                    // connects, and a message that arrives with no subscriber is dropped.
++                    listenToSitl();
+                     remoteIpAddr = connection_->acceptTcp("hil", connection_info_.local_host_ip, connection_info.tcp_port);
+                 }
+                 catch (std::exception& e) {
+@@ -1313,11 +1325,9 @@
+                 throw std::invalid_argument("Please provide valid connection info for your drone.");
+             }
+ 
+-            // start listening to the SITL connection.
+-            connection_->subscribe([=, this](std::shared_ptr<mavlinkcom::MavLinkConnection> connection, const mavlinkcom::MavLinkMessage& msg) {
+-                unused(connection);
+-                processMavMessages(msg);
+-            });
++            if (!connection_info.use_tcp) {
++                listenToSitl();
++            }
+ 
+             hil_node_ = std::make_shared<mavlinkcom::MavLinkNode>(connection_info_.sim_sysid, connection_info_.sim_compid);
+             hil_node_->connect(connection_);

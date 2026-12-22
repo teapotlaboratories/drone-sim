@@ -1,0 +1,256 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Worklog — Lockstep Back On</title>
+<style>
+/* ==========================================================================
+   CANONICAL WORKLOG DESIGN SOURCE.
+   Copy this <style> block verbatim into every later worklog render so the set
+   does not drift. To change the design, edit it here first, then re-embed.
+
+   Matches docs/reference/*.html, with one deliberate divergence: NO external
+   font <link>. Worklog renders must be strictly self-contained (no external
+   css/js/fonts/images), so local font stacks replace Oswald / Public Sans /
+   IBM Plex Mono. Everything else — variables, layout, three-theme toggle — is
+   the same design system.
+   ========================================================================== */
+:root{
+  --paper:#E6E7E1; --panel:#EFEFEA; --panel2:#DCDDD5; --ink:#161A18; --ink2:#4A514C;
+  --rule:#C4C6BC; --chrome:#178C97; --chrome-ink:#0E5C64;
+  --air:#1584B5; --ground:#C8892B; --space:#6B4C93; --ok:#3F7A34; --stop:#A3341F;
+  --thead:#1B211E; --thead-ink:#E6E7E1; --code-bg:#1B211E; --code-ink:#D8DCD4;
+  --scan:rgba(22,26,24,.030);
+}
+[data-theme="dark"]{
+  --paper:#111512; --panel:#171C19; --panel2:#1E2421; --ink:#E4E7E0; --ink2:#9AA39C;
+  --rule:#2C332E; --chrome:#2FB3BE; --chrome-ink:#7FD8DF;
+  --air:#3BA5D4; --ground:#E0A643; --space:#9A79C4; --ok:#5FA351; --stop:#D25638;
+  --thead:#0B0E0C; --thead-ink:#D8DCD4; --code-bg:#0B0E0C; --code-ink:#CFD6CD;
+  --scan:rgba(255,255,255,.020);
+}
+[data-theme="eink"]{
+  --paper:#DCDBD5; --panel:#E5E4DE; --panel2:#CECDC7; --ink:#17170F; --ink2:#54544B;
+  --rule:#A8A79E; --chrome:#3C6B6D; --chrome-ink:#2A5153;
+  --air:#4A6C86; --ground:#877142; --space:#63566F; --ok:#4C6944; --stop:#8A4231;
+  --thead:#17170F; --thead-ink:#DCDBD5; --code-bg:#22221B; --code-ink:#CECDC7;
+  --scan:rgba(23,23,15,.022);
+}
+[data-theme="eink"] body{transition:none}
+[data-theme="eink"] *{transition:none!important}
+[data-theme="eink"] .pill{border-width:1.5px}
+[data-theme="eink"] thead th{letter-spacing:.10em}
+
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{
+  margin:0; background:var(--paper); color:var(--ink);
+  font-family:"Public Sans","Helvetica Neue",Helvetica,Arial,system-ui,sans-serif;
+  font-size:15.5px; line-height:1.6;
+  background-image:repeating-linear-gradient(180deg,var(--scan) 0 1px,transparent 1px 4px);
+  transition:background-color .25s ease,color .25s ease;
+}
+.wrap{max-width:1180px;margin:0 auto;padding:0 24px 96px}
+h1,h2,h3,h4,.disp{font-family:"Oswald","Arial Narrow",Impact,sans-serif;font-weight:500;letter-spacing:.01em;text-transform:uppercase;line-height:1.12;margin:0}
+code,pre,.mono,.tag{font-family:"IBM Plex Mono",ui-monospace,"SFMono-Regular",Menlo,Consolas,monospace}
+
+/* masthead */
+.mast{border-bottom:3px solid var(--ink);padding:26px 0 14px;margin-bottom:8px;position:relative}
+.mast .eyebrow{font-family:"IBM Plex Mono",ui-monospace,monospace;font-size:11px;letter-spacing:.22em;text-transform:uppercase;color:var(--chrome-ink)}
+[data-theme="dark"] .mast .eyebrow{color:var(--chrome)}
+.mast h1{font-size:clamp(30px,5.4vw,58px);margin:6px 0 8px}
+.mast .sub{font-size:15px;color:var(--ink2);max-width:70ch}
+.mastmeta{display:flex;flex-wrap:wrap;gap:18px;margin-top:14px;font-family:"IBM Plex Mono",ui-monospace,monospace;font-size:11px;letter-spacing:.10em;text-transform:uppercase;color:var(--ink2)}
+.mastmeta b{color:var(--ink);font-weight:600}
+
+/* topbar */
+.topbar{position:sticky;top:0;z-index:60;background:var(--paper);border-bottom:1px solid var(--rule);
+  display:flex;align-items:center;gap:16px;padding:8px 24px;font-family:"IBM Plex Mono",ui-monospace,monospace;font-size:11px;letter-spacing:.14em;text-transform:uppercase}
+.topbar .brand{color:var(--chrome);font-weight:600}
+.topbar nav{display:flex;gap:14px;flex-wrap:wrap;margin-left:auto}
+.topbar nav a{color:var(--ink2);text-decoration:none;border-bottom:1px solid transparent;padding-bottom:2px}
+.topbar nav a:hover,.topbar nav a:focus-visible{color:var(--chrome);border-bottom-color:var(--chrome)}
+.tgl{border:1px solid var(--rule);background:var(--panel);color:var(--ink);cursor:pointer;
+  font-family:"IBM Plex Mono",ui-monospace,monospace;font-size:10px;letter-spacing:.16em;text-transform:uppercase;
+  padding:6px 12px;display:inline-flex;align-items:center;gap:8px}
+.tgl:hover{border-color:var(--chrome);color:var(--chrome)}
+.tgl:focus-visible{outline:2px solid var(--chrome);outline-offset:2px}
+.tgl .dot{width:8px;height:8px;background:var(--chrome);display:inline-block}
+
+/* sections */
+section{padding-top:52px}
+.secnum{font-family:"IBM Plex Mono",ui-monospace,monospace;font-size:11px;letter-spacing:.2em;color:var(--chrome);display:block;margin-bottom:6px}
+h2{font-size:clamp(22px,3.2vw,32px);border-bottom:2px solid var(--ink);padding-bottom:8px;margin-bottom:18px}
+h3{font-size:19px;margin:26px 0 10px;color:var(--ink)}
+h4{font-size:14px;letter-spacing:.10em;margin:18px 0 8px;color:var(--ink2)}
+p{margin:0 0 14px}
+a{color:var(--chrome-ink)} [data-theme="dark"] a{color:var(--chrome)}
+
+/* panels */
+.panel{background:var(--panel);border:1px solid var(--rule);padding:20px 22px;margin:18px 0}
+.callout{border-left:5px solid var(--chrome);background:var(--panel);padding:16px 20px;margin:18px 0}
+.callout.stop{border-left-color:var(--stop)}
+.callout.ok{border-left-color:var(--ok)}
+.callout.warn{border-left-color:var(--ground)}
+.callout .lbl{font-family:"IBM Plex Mono",ui-monospace,monospace;font-size:10px;letter-spacing:.2em;text-transform:uppercase;color:var(--ink2);display:block;margin-bottom:6px}
+.grid{display:grid;gap:16px}
+.g2{grid-template-columns:repeat(auto-fit,minmax(320px,1fr))}
+.g3{grid-template-columns:repeat(auto-fit,minmax(240px,1fr))}
+
+/* stat tiles */
+.stat{border:1px solid var(--rule);border-top:5px solid var(--chrome);background:var(--panel);padding:14px 16px}
+.stat.ok{border-top-color:var(--ok)} .stat.stop{border-top-color:var(--stop)} .stat.warn{border-top-color:var(--ground)}
+.stat .k{font-family:"IBM Plex Mono",ui-monospace,monospace;font-size:10px;letter-spacing:.18em;text-transform:uppercase;color:var(--ink2)}
+.stat .v{font-family:"Oswald","Arial Narrow",sans-serif;font-size:26px;line-height:1.15;margin:4px 0 2px}
+.stat .n{font-size:12.5px;color:var(--ink2)}
+
+/* tables */
+.tw{overflow-x:auto;margin:18px 0;border:1px solid var(--rule)}
+table{border-collapse:collapse;width:100%;font-size:13.5px;background:var(--panel)}
+thead th{background:var(--thead);color:var(--thead-ink);font-family:"Oswald","Arial Narrow",sans-serif;font-weight:400;
+  text-transform:uppercase;letter-spacing:.08em;font-size:12px;text-align:left;padding:10px 12px;white-space:nowrap}
+td,tbody th{border-top:1px solid var(--rule);padding:9px 12px;vertical-align:top;text-align:left}
+tbody th{font-weight:600;font-family:"Public Sans",Helvetica,Arial,sans-serif}
+tbody tr:nth-child(even){background:var(--panel2)}
+td.mono,th.mono{font-family:"IBM Plex Mono",ui-monospace,monospace;font-size:12.5px}
+
+/* pills */
+.pill{display:inline-block;font-family:"IBM Plex Mono",ui-monospace,monospace;font-size:10px;letter-spacing:.1em;
+  text-transform:uppercase;padding:2px 7px;border:1px solid currentColor;white-space:nowrap}
+.p-ok{color:var(--ok)} .p-stop{color:var(--stop)} .p-warn{color:var(--ground)}
+.p-air{color:var(--air)} .p-space{color:var(--space)} .p-chrome{color:var(--chrome)}
+
+/* code */
+pre{background:var(--code-bg);color:var(--code-ink);padding:16px 18px;overflow-x:auto;font-size:12.5px;line-height:1.65;border:1px solid var(--rule);margin:14px 0}
+pre .c{color:#7E8C82}
+pre b{color:#8FD3DA;font-weight:400}
+p code,li code,td code{background:var(--panel2);padding:1px 5px;font-size:12.5px;border:1px solid var(--rule)}
+
+/* figure */
+figure{margin:22px 0;border:1px solid var(--rule);background:var(--panel);padding:16px}
+figure svg{display:block;width:100%;height:auto}
+figcaption{font-family:"IBM Plex Mono",ui-monospace,monospace;font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:var(--ink2);margin-top:12px;border-top:1px solid var(--rule);padding-top:8px}
+.svg-ink{fill:var(--ink)} .svg-ink2{fill:var(--ink2)}
+.n-box{fill:var(--panel2);stroke:var(--rule)}
+.n-done{fill:var(--panel2);stroke:var(--ok);stroke-width:2}
+.n-a{fill:var(--panel2);stroke:var(--ground);stroke-width:2}
+.n-v{fill:var(--panel2);stroke:var(--chrome);stroke-width:2}
+.n-b{fill:var(--panel2);stroke:var(--stop);stroke-width:2;stroke-dasharray:4 3}
+.e{stroke:var(--ink2);stroke-width:1.4;fill:none}
+.e-b{stroke:var(--stop);stroke-width:1.4;fill:none;stroke-dasharray:4 3}
+.nid{font-family:"IBM Plex Mono",ui-monospace,monospace;font-size:12px;font-weight:600;fill:var(--ink)}
+.nlb{font-family:"Public Sans",Helvetica,Arial,sans-serif;font-size:9.5px;fill:var(--ink2)}
+.axl{font-family:"IBM Plex Mono",ui-monospace,monospace;font-size:11px;fill:var(--ink2)}
+
+/* toc */
+.toc{border:1px solid var(--rule);background:var(--panel);padding:16px 20px;margin:22px 0}
+.toc .lbl{font-family:"IBM Plex Mono",ui-monospace,monospace;font-size:10px;letter-spacing:.2em;text-transform:uppercase;color:var(--ink2);display:block;margin-bottom:8px}
+.toc ol{margin:0;padding-left:20px;columns:2;column-gap:32px}
+.toc li{margin-bottom:4px}
+
+/* lists */
+ul,ol{margin:0 0 14px;padding-left:20px}
+li{margin-bottom:6px}
+ul.tight li{margin-bottom:3px}
+
+footer{margin-top:70px;border-top:3px solid var(--ink);padding-top:16px;font-family:"IBM Plex Mono",ui-monospace,monospace;font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:var(--ink2);display:flex;justify-content:space-between;flex-wrap:wrap;gap:12px}
+
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}html{scroll-behavior:auto}}
+@media (max-width:640px){.topbar nav{display:none}.wrap{padding:0 16px 64px}.toc ol{columns:1}}
+</style>
+</head>
+
+<body>
+<div class="topbar">
+  <span class="brand">Worklog &middot; 2026-12-22 &middot; SIM-67, SIM-68</span>
+  <nav><a href="#result">Result</a><a href="#bugs">Two bugs</a><a href="#heartbeat">Heartbeat</a><a href="#strength">How strong</a><a href="#open">Open</a><a href="index.html">Index</a></nav>
+  <button class="tgl" id="themeBtn" aria-label="Switch colour theme"><span class="dot"></span><span id="themeLbl">Dark</span></button>
+</div>
+<div class="wrap">
+<header class="mast">
+  <span class="eyebrow">Worklog &middot; 2026-12-22 &middot; SITL &middot; no flight</span>
+  <h1>Lockstep<br>back on</h1>
+  <p class="sub">Two separate AirSim bugs could freeze a bring-up for good. Both are patched, 30 of 30 bring-ups then came up clean, and lockstep is the shipped setting again.</p>
+  <div class="mastmeta"><span>Both patches <b>30 of 30</b></span><span>First patch only <b>14 of 15</b></span><span>Teardowns <b>45 clean</b></span></div>
+</header>
+
+<h2 id="result">Result</h2>
+<div class="tw"><table><thead><tr><th>Batch</th><th>Plugin</th><th>Came up</th><th>Froze</th></tr></thead><tbody>
+<tr><td>1</td><td><code>0012</code></td><td>14 of 15</td><td>bring-up 2, a different bug (SIM-68)</td></tr>
+<tr><td>2</td><td><code>0012</code> + <code>0013</code></td><td>30 of 30</td><td>none</td></tr>
+</tbody></table></div>
+
+<h2 id="bugs">Two bugs, one symptom</h2>
+<p>Both end in <code>no finite EKF origin</code> and endless PX4 <code>poll timeout</code> lines. <em>When</em> the first timeout comes tells them apart.</p>
+<figure><svg viewBox="0 0 960 230" role="img" aria-labelledby="sigt"><title id="sigt">Three bring-up timelines. SIM-67: PX4 is healthy for about 12 seconds, then times out for ever. SIM-68: PX4 times out from the first sensor read for ever. Healthy: a few timeouts while the city loads, then none.</title>
+<text class="nid" x="20" y="38">SIM-67</text><rect class="n-done" x="170" y="20" width="180" height="26"/><text class="nlb" x="260" y="37" text-anchor="middle">healthy, about 12 s</text><rect x="350" y="20" width="580" height="26" style="fill:var(--panel2);stroke:var(--stop)"/><line x1="358" y1="20" x2="358" y2="46" style="stroke:var(--stop);stroke-width:2"/><line x1="378" y1="20" x2="378" y2="46" style="stroke:var(--stop);stroke-width:2"/><line x1="398" y1="20" x2="398" y2="46" style="stroke:var(--stop);stroke-width:2"/><line x1="418" y1="20" x2="418" y2="46" style="stroke:var(--stop);stroke-width:2"/><line x1="438" y1="20" x2="438" y2="46" style="stroke:var(--stop);stroke-width:2"/><line x1="458" y1="20" x2="458" y2="46" style="stroke:var(--stop);stroke-width:2"/><line x1="478" y1="20" x2="478" y2="46" style="stroke:var(--stop);stroke-width:2"/><line x1="498" y1="20" x2="498" y2="46" style="stroke:var(--stop);stroke-width:2"/><line x1="518" y1="20" x2="518" y2="46" style="stroke:var(--stop);stroke-width:2"/><line x1="538" y1="20" x2="538" y2="46" style="stroke:var(--stop);stroke-width:2"/><line x1="558" y1="20" x2="558" y2="46" style="stroke:var(--stop);stroke-width:2"/><line x1="578" y1="20" x2="578" y2="46" style="stroke:var(--stop);stroke-width:2"/><line x1="598" y1="20" x2="598" y2="46" style="stroke:var(--stop);stroke-width:2"/><line x1="618" y1="20" x2="618" y2="46" style="stroke:var(--stop);stroke-width:2"/><line x1="638" y1="20" x2="638" y2="46" style="stroke:var(--stop);stroke-width:2"/><line x1="658" y1="20" x2="658" y2="46" style="stroke:var(--stop);stroke-width:2"/><line x1="678" y1="20" x2="678" y2="46" style="stroke:var(--stop);stroke-width:2"/><line x1="698" y1="20" x2="698" y2="46" style="stroke:var(--stop);stroke-width:2"/><line x1="718" y1="20" x2="718" y2="46" style="stroke:var(--stop);stroke-width:2"/><line x1="738" y1="20" x2="738" y2="46" style="stroke:var(--stop);stroke-width:2"/><line x1="758" y1="20" x2="758" y2="46" style="stroke:var(--stop);stroke-width:2"/><line x1="778" y1="20" x2="778" y2="46" style="stroke:var(--stop);stroke-width:2"/><line x1="798" y1="20" x2="798" y2="46" style="stroke:var(--stop);stroke-width:2"/><line x1="818" y1="20" x2="818" y2="46" style="stroke:var(--stop);stroke-width:2"/><line x1="838" y1="20" x2="838" y2="46" style="stroke:var(--stop);stroke-width:2"/><line x1="858" y1="20" x2="858" y2="46" style="stroke:var(--stop);stroke-width:2"/><line x1="878" y1="20" x2="878" y2="46" style="stroke:var(--stop);stroke-width:2"/><line x1="898" y1="20" x2="898" y2="46" style="stroke:var(--stop);stroke-width:2"/><line x1="918" y1="20" x2="918" y2="46" style="stroke:var(--stop);stroke-width:2"/>
+<text class="axl" x="170" y="66">heartbeat received, lockstep enabled once, then frozen</text>
+<text class="nid" x="20" y="112">SIM-68</text><rect x="170" y="94" width="760" height="26" style="fill:var(--panel2);stroke:var(--stop)"/><line x1="178" y1="94" x2="178" y2="120" style="stroke:var(--stop);stroke-width:2"/><line x1="198" y1="94" x2="198" y2="120" style="stroke:var(--stop);stroke-width:2"/><line x1="218" y1="94" x2="218" y2="120" style="stroke:var(--stop);stroke-width:2"/><line x1="238" y1="94" x2="238" y2="120" style="stroke:var(--stop);stroke-width:2"/><line x1="258" y1="94" x2="258" y2="120" style="stroke:var(--stop);stroke-width:2"/><line x1="278" y1="94" x2="278" y2="120" style="stroke:var(--stop);stroke-width:2"/><line x1="298" y1="94" x2="298" y2="120" style="stroke:var(--stop);stroke-width:2"/><line x1="318" y1="94" x2="318" y2="120" style="stroke:var(--stop);stroke-width:2"/><line x1="338" y1="94" x2="338" y2="120" style="stroke:var(--stop);stroke-width:2"/><line x1="358" y1="94" x2="358" y2="120" style="stroke:var(--stop);stroke-width:2"/><line x1="378" y1="94" x2="378" y2="120" style="stroke:var(--stop);stroke-width:2"/><line x1="398" y1="94" x2="398" y2="120" style="stroke:var(--stop);stroke-width:2"/><line x1="418" y1="94" x2="418" y2="120" style="stroke:var(--stop);stroke-width:2"/><line x1="438" y1="94" x2="438" y2="120" style="stroke:var(--stop);stroke-width:2"/><line x1="458" y1="94" x2="458" y2="120" style="stroke:var(--stop);stroke-width:2"/><line x1="478" y1="94" x2="478" y2="120" style="stroke:var(--stop);stroke-width:2"/><line x1="498" y1="94" x2="498" y2="120" style="stroke:var(--stop);stroke-width:2"/><line x1="518" y1="94" x2="518" y2="120" style="stroke:var(--stop);stroke-width:2"/><line x1="538" y1="94" x2="538" y2="120" style="stroke:var(--stop);stroke-width:2"/><line x1="558" y1="94" x2="558" y2="120" style="stroke:var(--stop);stroke-width:2"/><line x1="578" y1="94" x2="578" y2="120" style="stroke:var(--stop);stroke-width:2"/><line x1="598" y1="94" x2="598" y2="120" style="stroke:var(--stop);stroke-width:2"/><line x1="618" y1="94" x2="618" y2="120" style="stroke:var(--stop);stroke-width:2"/><line x1="638" y1="94" x2="638" y2="120" style="stroke:var(--stop);stroke-width:2"/><line x1="658" y1="94" x2="658" y2="120" style="stroke:var(--stop);stroke-width:2"/><line x1="678" y1="94" x2="678" y2="120" style="stroke:var(--stop);stroke-width:2"/><line x1="698" y1="94" x2="698" y2="120" style="stroke:var(--stop);stroke-width:2"/><line x1="718" y1="94" x2="718" y2="120" style="stroke:var(--stop);stroke-width:2"/><line x1="738" y1="94" x2="738" y2="120" style="stroke:var(--stop);stroke-width:2"/><line x1="758" y1="94" x2="758" y2="120" style="stroke:var(--stop);stroke-width:2"/><line x1="778" y1="94" x2="778" y2="120" style="stroke:var(--stop);stroke-width:2"/><line x1="798" y1="94" x2="798" y2="120" style="stroke:var(--stop);stroke-width:2"/><line x1="818" y1="94" x2="818" y2="120" style="stroke:var(--stop);stroke-width:2"/><line x1="838" y1="94" x2="838" y2="120" style="stroke:var(--stop);stroke-width:2"/><line x1="858" y1="94" x2="858" y2="120" style="stroke:var(--stop);stroke-width:2"/><line x1="878" y1="94" x2="878" y2="120" style="stroke:var(--stop);stroke-width:2"/><line x1="898" y1="94" x2="898" y2="120" style="stroke:var(--stop);stroke-width:2"/><line x1="918" y1="94" x2="918" y2="120" style="stroke:var(--stop);stroke-width:2"/>
+<text class="axl" x="170" y="140">heartbeat never received, so lockstep never starts</text>
+<text class="nid" x="20" y="186">healthy</text><rect class="n-done" x="170" y="168" width="760" height="26"/><line x1="200" y1="168" x2="200" y2="194" style="stroke:var(--stop);stroke-width:2"/><line x1="224" y1="168" x2="224" y2="194" style="stroke:var(--stop);stroke-width:2"/><line x1="248" y1="168" x2="248" y2="194" style="stroke:var(--stop);stroke-width:2"/><line x1="272" y1="168" x2="272" y2="194" style="stroke:var(--stop);stroke-width:2"/><line x1="380" y1="168" x2="380" y2="194" style="stroke:var(--stop);stroke-width:2"/>
+<text class="axl" x="170" y="214">a few one-second hiccups while the city loads, then none</text>
+</svg><figcaption>Schematic. Each red tick is one PX4 sensor timeout. The measured charts are in the test report.</figcaption></figure>
+<div class="callout"><span class="lbl">SIM-67 &middot; patch 0012</span>Two threads write AirSim&rsquo;s pause state as separate fields. An unlucky overlap leaves it paused with no timer. One small mutex now covers it. In the probe, upstream froze in 4 of 4 runs; the shipped patched file ran 3 &times; 20&nbsp;s without freezing.</div>
+
+<h2 id="heartbeat">SIM-68: the lost first heartbeat</h2>
+<figure><svg viewBox="0 0 960 270" role="img" aria-labelledby="hbt"><title id="hbt">Upstream order: AirSim accepts the connection, which starts the reader; PX4's only heartbeat arrives before AirSim subscribes, and is dropped. Patched order: AirSim subscribes first, then accepts, so the heartbeat always reaches the handler.</title>
+<text class="nid" x="20" y="48">upstream</text>
+<rect class="n-box" x="150" y="26" width="220" height="38"/><text class="nlb" x="260" y="49" text-anchor="middle">accept: reader starts</text>
+<rect class="n-b" x="400" y="26" width="210" height="38"/><text class="nlb" x="505" y="49" text-anchor="middle">gap: nobody listening</text>
+<rect class="n-box" x="640" y="26" width="220" height="38"/><text class="nlb" x="750" y="49" text-anchor="middle">subscribe: too late</text>
+<line class="e-b" x1="505" y1="104" x2="505" y2="68"/><path d="M500 76 L505 66 L510 76" class="e-b"/><text class="axl" x="505" y="120" text-anchor="middle">PX4's only heartbeat: dropped</text>
+<text class="nid" x="20" y="188">patched</text>
+<rect class="n-v" x="150" y="166" width="220" height="38"/><text class="nlb" x="260" y="189" text-anchor="middle">subscribe</text>
+<rect class="n-box" x="400" y="166" width="210" height="38"/><text class="nlb" x="505" y="189" text-anchor="middle">accept: reader starts</text>
+<rect class="n-done" x="640" y="166" width="220" height="38"/><text class="nlb" x="750" y="189" text-anchor="middle">sensor data flows</text>
+<line class="e" x1="505" y1="244" x2="505" y2="208"/><path d="M500 216 L505 206 L510 216" class="e"/><text class="axl" x="505" y="260" text-anchor="middle">PX4's only heartbeat: heard</text>
+</svg><figcaption>AirSim sends no sensor data until it has seen a heartbeat, and PX4 sends exactly one. On the real MavLinkCom library: 8 of 1,500 lost before, 0 of 7,500 after.</figcaption></figure>
+<p>It does not need lockstep, so turning lockstep off never protected against it.</p>
+
+<h2 id="strength">How strong is this</h2>
+<ul>
+<li><strong>SIM-68: the probe is the proof, not the soak.</strong> If 1 in 15 is the true rate, 30 clean bring-ups happen by luck about 13% of the time.</li>
+<li><strong>SIM-67:</strong> none of the 44 bring-ups that reached lockstep froze. At the proven rate of 1 in 12, luck gives that about 2% of the time.</li>
+<li><strong>Correction:</strong> the stress test put both of its failed bring-ups down to SIM-67. Only one has logs that prove it.</li>
+<li><strong>Not flown</strong> with the rebuilt plugin.</li>
+</ul>
+<h3>Left alone, both unproven</h3>
+<ul>
+<li>The library&rsquo;s delivery thread can miss a wake-up. The probe never caught it.</li>
+<li><code>sendHILSensor</code> sends before it starts the pause. That may explain the 1&ndash;6 one-second lockstep resets in every healthy bring-up.</li>
+</ul>
+<h3>Mistakes on the way</h3>
+<ul>
+<li>The first soak used the wrong spawn height; its one bring-up failed and was not counted.</li>
+<li>The first <code>0012</code> diff changed every line ending in the file.</li>
+<li>The first report render dropped both explanations silently. The generator now refuses a malformed notes file.</li>
+</ul>
+
+<h2 id="open">Open</h2>
+<ul>
+<li>Report both bugs upstream: the owner&rsquo;s call.</li>
+<li>The forced-abort fault case (seed 3) still needs a run: a flight, so ask first.</li>
+</ul>
+
+<footer>
+  <span>Worklog &middot; 2026-12-22 &middot; lockstep back on</span>
+  <span>SITL &middot; no flight &middot; torn down after every bring-up</span>
+  <span><a href="index.html">Index</a></span>
+</footer>
+</div>
+<script>
+(function(){
+  var root=document.documentElement,btn=document.getElementById('themeBtn'),
+      lbl=document.getElementById('themeLbl'),order=['light','dark','eink'],
+      names={light:'Light',dark:'Dark',eink:'E-ink'};
+  function set(t){root.setAttribute('data-theme',t);
+    var n=order[(order.indexOf(t)+1)%order.length];lbl.textContent=names[n];
+    btn.setAttribute('title','Current: '+names[t]+' — switch to '+names[n]);}
+  set(window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light');
+  btn.addEventListener('click',function(){
+    set(order[(order.indexOf(root.getAttribute('data-theme'))+1)%order.length]);});
+})();
+</script>
+</body>
+</html>

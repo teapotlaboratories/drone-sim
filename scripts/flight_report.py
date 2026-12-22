@@ -15,6 +15,7 @@ Runs INSIDE the drone-sim/ros2 image (rosbag2_py, ffmpeg); use scripts/flight_re
 
     flight_report.py --title T --purpose P --out out/reports/x.html [--notes n.json] \
         LABEL=RUN_DIR [LABEL=RUN_DIR ...]
+    flight_report.py ... --soak SOAK_DIR [--compare LABEL=PX4_LOG]     # bring-ups, no flight
 
 RUN_DIR holds what run_scenario.py writes: *-run.json, and -- when present -- the MCAP bag
 directory (a subdirectory holding metadata.yaml), chase.mp4 (or *-chase.mp4) and px4.log.
@@ -462,11 +463,113 @@ def gate_entries(gate_json):
     return out
 
 
+SOAK_VERDICT = {"OK": "PASS", "FROZEN": "FAIL"}      # anything else never got as far as the question
+
+
+def poll_timeout_times(px4_log):
+    """(seconds from PX4's first log line to each `poll timeout`, log length). `docker logs -t` lines."""
+    t0 = last = None
+    hits = []
+    for line in open(px4_log, errors="replace"):
+        try:
+            t = dt.datetime.fromisoformat(line.split(" ", 1)[0][:26]).timestamp()
+        except ValueError:
+            continue
+        t0 = t if t0 is None else t0
+        last = t
+        if "poll timeout" in line:
+            hits.append(t - t0)
+    return hits, (last - t0 if t0 is not None else 0.0)
+
+
+def soak_entries(soak_dir):
+    """bringup_soak.sh's soak.tsv -> [(label, verdict, row, hits, seconds)]."""
+    lines = open(os.path.join(soak_dir, "soak.tsv")).read().splitlines()
+    keys, out = lines[0].split("\t"), []
+    for line in lines[1:]:
+        r = dict(zip(keys, line.split("\t")))
+        log = os.path.join(soak_dir, f"{int(r['n']):03d}-px4.log")
+        hits, secs = poll_timeout_times(log) if os.path.exists(log) else ([], 0.0)
+        verdict = SOAK_VERDICT.get(r["result"], "VOID")
+        if verdict == "PASS" and r["down_rc"] != "0":
+            verdict = "FAIL"                         # it came up, but left something running
+        out.append((f"bring-up {r['n']}", verdict, r, hits, secs))
+    if not out:
+        sys.exit(f"{soak_dir}/soak.tsv has no bring-ups")
+    return out
+
+
+def soak_svg(rows):
+    """One row per bring-up: PX4's time along the bar, a tick for every poll timeout."""
+    W, L, RH = 960, 190, 20
+    H = 10 + RH * len(rows) + 28
+    span = max([secs for *_, secs in rows] + [1.0])
+    sx = lambda t: L + t / span * (W - L - 12)
+    g = [f'<svg viewBox="0 0 {W} {H}" role="img" aria-label="PX4 sensor timeouts over time, one row per bring-up">']
+    for t in _ticks(0, span):
+        g.append(f'<line class="grid" x1="{sx(t):.1f}" y1="6" x2="{sx(t):.1f}" y2="{H - 24}"/>'
+                 f'<text class="ax" x="{sx(t):.1f}" y="{H - 8}" text-anchor="middle">{t:g} s</text>')
+    cls = {"PASS": "st-ok", "FAIL": "st-bad", "VOID": "st-void"}
+    for i, (label, verdict, hits, secs) in enumerate(rows):
+        y = 10 + i * RH
+        g.append(f'<text class="ax" x="{L - 8}" y="{y + 12}" text-anchor="end">{esc(label)}</text>'
+                 f'<rect class="{cls[verdict]}" style="stroke-width:1" x="{L}" y="{y + 2}" '
+                 f'width="{max(1.0, sx(secs) - L):.1f}" height="{RH - 6}"/>')
+        g += [f'<line x1="{sx(t):.1f}" y1="{y + 2}" x2="{sx(t):.1f}" y2="{y + RH - 4}" '
+              'style="stroke:var(--bad);stroke-width:1.6"/>' for t in hits]
+    return "".join(g) + "</svg>"
+
+
+def soak_html(soak_dir, compare, note):
+    """(section html, verdicts) for a bring-up soak: no flight, so no altitude or mission."""
+    entries = soak_entries(soak_dir)
+    verdicts = [e[1] for e in entries]
+    rows = []
+    for spec in compare:
+        label, _, log = spec.partition("=")
+        rows.append((label, "FAIL", *poll_timeout_times(log)))
+    rows += [(label, v, hits, secs) for label, v, _, hits, secs in entries]
+    worst = "FAIL" if "FAIL" in verdicts else "VOID" if "VOID" in verdicts else "PASS"
+    body = "".join(
+        f'<tr><td>{esc(label)}</td><td><span class="badge {v}">{v}</span></td><td>{esc(r["result"])}</td>'
+        f'<td>{esc(r["up_s"])} s</td><td>{len(hits)}</td><td>{f"{hits[-1]:.0f} of {secs:.0f} s" if hits else "—"}</td>'
+        f'<td>{esc(r["lockstep_resets"])}</td><td>{"clean" if r["down_rc"] == "0" else "NOT CLEAN"}</td></tr>'
+        for label, v, r, hits, secs in entries)
+    # One still per bring-up, when bringup_soak.sh had a display to photograph.
+    shots = []
+    for label, v, r, *_ in entries:
+        f = os.path.join(soak_dir, f"{int(r['n']):03d}-frame.jpg")
+        if os.path.exists(f):
+            src = "data:image/jpeg;base64," + base64.b64encode(open(f, "rb").read()).decode()
+            shots.append(f'<figure><img class="zoomable" tabindex="0" src="{src}" alt="{esc(label)}: chase view" '
+                         f'data-caption="{esc(label)} &middot; {v}"><figcaption>{esc(label)}</figcaption></figure>')
+    html_ = (f'<section class="run {worst}" id="{esc(os.path.basename(soak_dir))}"><h2 style="margin-top:0">{esc(os.path.basename(soak_dir))} &nbsp;<span class="badge {worst}">'
+             f'{verdicts.count("PASS")} of {len(verdicts)} PASS</span></h2>'
+             f'<div class="why {worst}"><b>WHY</b>{esc(note)}</div>'
+             "<h3>When PX4 timed out waiting for the simulator</h3>"
+             '<p class="muted">Each bar is one bring-up, from PX4\'s first log line. Each tick is one '
+             "<code>poll timeout</code>. Ticks that stop are a recovery; ticks to the end of the bar are a freeze.</p>"
+             + soak_svg(rows) +
+             '<h3>Every bring-up</h3><div class="tw"><table><thead><tr><th>Run</th><th>Verdict</th><th>Result</th>'
+             "<th>Time to ready</th><th>PX4 timeouts</th><th>Last one at</th><th>Lockstep resets</th><th>Teardown</th></tr></thead>"
+             f"<tbody>{body}</tbody></table></div>"
+             "<h3>Chase camera</h3>"
+             + (f'<div class="frames">{"".join(shots)}</div>' if shots
+                else '<p class="muted">Not captured: nothing flew.</p>')
+             + f'<p class="muted">Evidence: <code>{esc(soak_dir)}</code></p></section>')
+    return html_, verdicts
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("runs", nargs="*", help="LABEL=RUN_DIR (one run record per directory)")
     ap.add_argument("--gate", help="a run_gate.py record (<scenario>-gate.json): one section per seed, "
                                    "scored by the gate itself, collisions included")
+    ap.add_argument("--soak", action="append", default=[], metavar="DIR",
+                    help="a bringup_soak.sh output directory: bring-ups without a flight. Repeatable; "
+                         "its --notes key is the directory's name")
+    ap.add_argument("--compare", action="append", default=[], metavar="LABEL=PX4_LOG",
+                    help="with --soak: another bring-up's PX4 log, drawn above the soak for contrast")
     # A NAME, two to four words ("Traffic Off Verification"), not "SIM-62: what it did": the
     # report is shared as an artifact, where the title is its name in a gallery of many.
     ap.add_argument("--title", required=True)
@@ -475,10 +578,13 @@ def main():
     ap.add_argument("--out", required=True)
     a = ap.parse_args()
     notes = json.load(open(a.notes)) if a.notes else {}
+    unknown = sorted(set(notes) - {"summary", "runs"})
+    if unknown:
+        ap.error(f"--notes: unknown key(s) {', '.join(unknown)}; the shape is {{summary, runs: {{label: why}}}}")
     run_notes = notes.get("runs", {})
 
-    if not a.runs and not a.gate:
-        sys.exit("give LABEL=RUN_DIR arguments, --gate GATE_JSON, or both")
+    if not a.runs and not a.gate and not a.soak:
+        sys.exit("give LABEL=RUN_DIR arguments, --gate GATE_JSON or --soak DIR")
     entries = (gate_entries(a.gate) if a.gate else []) + [dir_entry(spec) for spec in a.runs]
 
     rows, sections, verdicts = [], [], []
@@ -533,8 +639,19 @@ def main():
         sec.append(f'<p class="muted">Evidence: <code>{esc(d)}</code></p></section>')
         sections.append("".join(sec))
 
+    soak = ""
+    for d in a.soak:
+        name = os.path.basename(os.path.abspath(d))
+        section, soak_verdicts = soak_html(os.path.abspath(d), a.compare, run_notes.get(name, "no tester note"))
+        soak += section
+        verdicts += soak_verdicts
     tally = ", ".join(f"{verdicts.count(v)} {v}" for v in ("PASS", "FAIL", "VOID") if verdicts.count(v))
+    used = {e[0] for e in entries} | {os.path.basename(os.path.abspath(d)) for d in a.soak}
+    for label in sorted(set(run_notes) - used):
+        print(f"flight_report: WARNING: the note for '{label}' matches no run and is not shown", file=sys.stderr)
     summary = notes.get("summary", "")
+    table = ("" if not rows else '<div class="tw"><table><thead><tr><th>Run</th><th>Verdict</th><th>Waypoints</th>'
+             f"<th>Wall</th><th>Gate's reason</th></tr></thead><tbody>{''.join(rows)}</tbody></table></div>")
     page = f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>{esc(a.title)}</title>
 <meta name="claude:viewport-fit-sides" content="cover">
@@ -542,8 +659,8 @@ def main():
 <span class="eyebrow">Test report &middot; {dt.datetime.now(dt.timezone.utc):%Y-%m-%d %H:%M} UTC &middot; {esc(tally)}</span>
 <h1>{esc(a.title)}</h1><p>{esc(a.purpose)}</p>
 {f'<div class="why {"FAIL" if "FAIL" in verdicts else "VOID" if "VOID" in verdicts else "PASS"}"><b>CONCLUSION</b>{esc(summary)}</div>' if summary else ''}
-<div class="tw"><table><thead><tr><th>Run</th><th>Verdict</th><th>Waypoints</th><th>Wall</th><th>Gate's reason</th></tr></thead>
-<tbody>{''.join(rows)}</tbody></table></div>
+{table}
+{soak}
 {''.join(sections)}
 <footer>Generated by <code>scripts/flight_report.py</code>. A FAIL is the stack's fault; a VOID is the environment's or
 the instrument's and is not a flight result. Click a frame to view it full screen.</footer></div>

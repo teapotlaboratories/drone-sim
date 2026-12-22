@@ -5,19 +5,18 @@ Upstream: https://github.com/Cosys-Lab/Cosys-AirSim
 migrated 5.5 → 5.6dev → 5.7pdev → 5.8, and there is no `5.5` branch upstream at all).
 
 **The vendored tree is byte-identical to upstream.** `git status --porcelain vendor/` reports
-zero modifications. The three applied deviations below live in `patches/cosys-airsim/` and are
-applied to a **container-local copy** at `/airsim_root` — by `docker/ros2.Dockerfile` at
-image-build time since `SIM-37` (the primary applier), and still by
-`scripts/build_airsim_wrapper.sh` when a patch is being tested without an image rebuild,
-never to `vendor/`.
+zero modifications. The applied deviations live in `patches/cosys-airsim/*.patch` and are applied to
+build copies, never to `vendor/`. They come in two kinds, and `scripts/vendor_patches.sh`
+decides which is which:
 
-**All three are upstream defects, not local preferences, and all three are worth reporting to
-Cosys-Lab.** Each was found by running the thing, not by reading it.
+- **ROS 2 wrapper side**: applied to `/airsim_root` by `docker/ros2.Dockerfile` at image-build time
+  since `SIM-37`, and by `scripts/build_airsim_wrapper.sh` when testing a patch without an image
+  rebuild.
+- **Unreal plugin side** (`0005`, `0006`, `0012`, `0013`): applied by `scripts/build_blocks.sh`. The plugin
+  has therefore not been stock since `0005`; the image-quality measurements of 2026-08-03 were
+  taken on the stock binary (md5 `2122e037`).
 
-**All three patch the ROS 2 wrapper (`ros2/src/airsim_ros_pkgs/`), not the UE plugin.** The
-plugin binary `libUnrealEditor-AirSim.so` is **stock upstream** (md5 `2122e037`), which is the
-configuration every image-quality measurement on 2026-08-03 was taken against — so those
-findings apply to vanilla Cosys-AirSim, not to a patched tree.
+Each is an upstream defect found by running the thing, not a local preference.
 
 > **TWO patches exist that are deliberately NOT applied** — `experimental/0004` below and
 > `experimental/0007` (§4b), both UE-plugin-side. The "only patch that would touch the UE
@@ -325,6 +324,62 @@ partial sweep is abandoned. A revolution with a hole in it is dropped whole, the
 existing "Pointcloud incorrect size" check reaches for any incomplete sweep. Compiled, not yet
 exercised: the GPU-LiDAR is off in `settings.json`, and a failed readback cannot be forced from
 outside.
+
+## 6. `0012-pause-timer-race.patch` — lockstep could freeze the simulator for good (SIM-67, 2026-12-22)
+
+**File:** `AirLib/include/common/common_utils/ScheduledExecutor.hpp`, patched in the plugin's staged
+copy (`Source/ThirdParty/AirSimAirLib/include/…`), which is the one the plugin compiles.
+
+**Defect.** With `LockStep` on, `sendHILSensor` calls `pauseForTime(1)` on the physics thread and
+PX4's reply calls `pause(false)` on the MAVLink thread. Each field they write is atomic; the pair
+is not. Two interleavings leave `paused_ = true` with no timer running, and only that timer ever
+unpauses, so physics stops, no sensor message goes out and PX4 never replies again:
+
+1. the reply lands between `pauseForTime`'s first and last store;
+2. the executor loop reads `pause_period_start_` twice, the reply zeroes it in between, and
+   `nanos() - 0` looks expired, so `pause(!isPaused())` *pauses* an executor just resumed.
+
+**Fix.** One mutex, `pause_mutex_`, over every write to the pause state and over the loop's timer
+check. Not the existing `mutex_`: the loop holds that while it runs the callback, and the callback
+calls `pauseForTime`, so reusing it would deadlock.
+
+**Rebuild scope.** It adds a class member, so everything compiling this header must be rebuilt
+together. That is the Unreal plugin alone: `nm` finds no `ScheduledExecutor` symbol in
+`libAirLib.a`. Run `build_blocks.sh`, then `convert_world.sh … --force` for each converted world,
+because a world's plugin is copied from Blocks.
+
+**Reproduce it** without Unreal or PX4: `scripts/lockstep_race_probe.cpp` drives the real header.
+On the simulator: `scripts/bringup_soak.sh`. Results: `docs/worklog/2026-12-22-sim67-pause-timer-race.md`.
+
+Not yet reported upstream.
+
+## 7. `0013-listen-before-accept.patch` — PX4's one heartbeat could be lost (SIM-68, 2026-12-22)
+
+**File:** `AirLib/include/vehicles/multirotor/firmwares/mavlink/MavLinkMultirotorApi.hpp`, patched in
+the plugin's staged copy, like `0012`.
+
+**Defect.** AirSim sends no sensor data until it has seen a heartbeat. PX4 sends exactly one on this
+link, the moment it connects. `createMavEthernetConnection` calls `acceptTcp()`, which starts the
+reader and delivery threads (`MavLinkConnectionImpl::startListening`), and subscribes only after it
+returns. A heartbeat delivered in that gap reaches no handler, and both sides then wait for each
+other for good. It has nothing to do with lockstep.
+
+**Telling it from SIM-67.** Both end in `no finite EKF origin` and endless `poll timeout`. Here the
+*first* sensor read already times out, and AirSim never logs `received first heartbeat` or
+`Enabling lockstep mode`. In SIM-67 PX4 starts healthy and stops later.
+
+**Fix.** Subscribe before `acceptTcp()`. It does not clear subscribers, and sensor data still waits
+for `connected_`, set at the end of the setup. The UDP branch keeps upstream's order: it has the same
+gap, but this project does not use it.
+
+**Left alone:** `publishPackets` can also miss a wake-up, because the reader posts only when
+`waiting_for_msg_` is already set. The probe below never caught it in 9,000 connections, and fixing it
+means rebuilding `libMavLinkCom.a`.
+
+**Reproduce it** without Unreal or PX4: `scripts/first_heartbeat_probe.cpp`, on the real library.
+Upstream's order lost 8 of 1,500 heartbeats; this order lost 0 of 7,500.
+
+Not yet reported upstream.
 
 ## Deviations that are NOT source patches
 
