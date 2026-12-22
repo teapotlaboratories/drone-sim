@@ -4435,7 +4435,21 @@ takeoff case has a different root (the two failures are 2 of 7, so the rate is l
 
 ## `SIM-63` — seed 2 never finishes landing: PX4 thinks it is still descending, 25 m underground
 
-**Status:** 🔵 **OPEN, filed 2026-12-21.** From SIM-62's verification.
+**Status:** 🟡 **DIAGNOSED 2026-12-22 — not new: it is `SIM-44`'s open half, seen from the bag.**
+Worklog `2026-12-22-sim63-seed2-lands-against-a-parked-truck.md`.
+
+**PX4's estimate is right; the physics is what sinks.** AirSim's own ground truth
+(`/airsim_node/PX4/odom_local`) falls in step with PX4's estimate, to −24.28 m at 230 s and still
+going at −1.80 m/s. PX4 follows the physics faithfully. Throughout, AirSim reports continuous
+collisions with **`BP_vehTruck_vehicle04_Sandbox_C_0`**, a parked vehicle beside the landing point
+(collision #903 → #3154 between two chase frames). The rendered aircraft stops against it, while
+the integrator does not accept a vehicle's side as ground and keeps descending: the SIM-27 split,
+with a car instead of `FastGeoSurrogateActor`. **Seed 2 has failed `timeout in state land` in
+every CitySample gate since 2026-09-01** (sim44-verify, sim45-baseline, sim45-gate, review-gate),
+long before 4.0.0, lockstep or traffic-off. SIM-45 already named it: *"the parked car the
+handoff names"*, at the same +1.73 m/s. Filing this as new was a miss; the backlog said so.
+
+The original report below described PX4's estimate as drifting. It is not: it tracks the physics.
 
 CitySample gate **seed 2 has failed all three flights today** (SIM-60 A/B lockstep on and off,
 SIM-62 with traffic off), always "timeout in state land" after reaching both waypoints. In the

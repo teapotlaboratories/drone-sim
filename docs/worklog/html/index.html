@@ -114,8 +114,14 @@ footer{margin-top:70px;border-top:3px solid var(--ink);padding-top:16px;font-fam
 <h2>Worklogs</h2>
 
 <div class="grid g2">
+  <a class="card" href="2026-12-22-sim63-seed2-lands-against-a-parked-truck.html">
+    <span class="k">2026-12-22 · SIM-63 · newest</span>
+    <h3>Seed 2 lands against a truck</h3>
+    <p>From the SIM-62 bag, no flight: PX4&rsquo;s estimate agrees with AirSim&rsquo;s ground truth to the centimetre, and both sink to &minus;24&nbsp;m, because the aircraft is wedged against a parked truck the physics won&rsquo;t treat as ground. Seed&nbsp;2 has failed this way in every CitySample gate since September; SIM-44&rsquo;s downward survey is the open cure.</p>
+    <div class="tags"><span class="pill p-stop">physics sinks, not PX4</span><span class="pill p-warn">since 2026-09-01</span></div>
+  </a>
   <a class="card" href="2026-12-21-sim62-citysample-traffic.html">
-    <span class="k">2026-12-21 · SIM-62 · newest</span>
+    <span class="k">2026-12-21 · SIM-62</span>
     <h3>CitySample traffic off</h3>
     <p>CitySample&rsquo;s moving cars drove into the aircraft at seed&nbsp;1&rsquo;s spawn point. Flight scenarios now switch moving traffic off at start-up, through a new <code>sim_up.sh --cvar</code>, and seed&nbsp;1 flies <strong>2/2</strong>. Seed&nbsp;2 still fails at landing with PX4&rsquo;s estimate 25&nbsp;m underground: it never was traffic, and is now SIM-63.</p>
     <div class="tags">
