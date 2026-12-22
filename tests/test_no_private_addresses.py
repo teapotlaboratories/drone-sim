@@ -10,7 +10,7 @@ import subprocess
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
-# RFC 1918 private ranges, plus 100.64.0.0/10 (carrier-grade NAT, which overlays such as NetBird
+# RFC 1918 private ranges, plus the 100.64/10 carrier-grade NAT range (which overlays such as NetBird
 # and Tailscale use).
 PRIVATE = re.compile(r"\b(?:10\.\d{1,3}|172\.(?:1[6-9]|2\d|3[01])|192\.168"
                      r"|100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7]))\.\d{1,3}\.\d{1,3}\b")
