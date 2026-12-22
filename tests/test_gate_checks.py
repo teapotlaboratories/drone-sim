@@ -8,6 +8,7 @@ handful of cases here would have caught it before the gate was ever run for real
     python3 -m pytest tests/test_gate_checks.py -q
 """
 
+import time
 import importlib.util
 import math
 from pathlib import Path
@@ -1436,7 +1437,7 @@ def test_the_gate_keeps_each_seeds_evidence_in_its_own_directory(tmp_path, monke
     (repo / "out" / "sc-seed3-chase.mp4").write_bytes(b"v")
     monkeypatch.setattr(rg.rs, "REPO", repo)
     _fake_docker_logs(monkeypatch)
-    kept = rg.keep_evidence(tmp_path / "gate", "sc", 3, flown=True)
+    kept = rg.keep_evidence(tmp_path / "gate", "sc", 3, since=time.time() - 60)
     assert (tmp_path / "gate" / "evidence" / "sc-seed3" / "metadata.yaml").read_text() == "m"
     assert kept["chase_video"].endswith("evidence/sc-seed3-chase.mp4")
     assert kept["px4_log"].endswith("sc-seed3-px4.log") and "ekf2" in open(kept["px4_log"]).read()
@@ -1446,6 +1447,29 @@ def test_a_seed_that_never_flew_still_keeps_the_container_logs(tmp_path, monkeyp
     """A failed bring-up kept nothing, so the stress test's seed 4 could not be diagnosed."""
     monkeypatch.setattr(rg.rs, "REPO", tmp_path / "empty")
     _fake_docker_logs(monkeypatch)
-    kept = rg.keep_evidence(tmp_path / "gate", "sc", 4, flown=False)
+    kept = rg.keep_evidence(tmp_path / "gate", "sc", 4, since=time.time())
     assert "mcap" not in kept and "chase_video" not in kept
     assert set(kept) == {"px4_log", "unreal_log"}
+
+
+def test_an_earlier_flights_files_are_never_kept_as_this_seeds(tmp_path, monkeypatch):
+    """out/ is shared: a seed that never flew, or flew without chase, still finds old files there."""
+    repo = tmp_path / "repo"; bag = repo / "out" / "sc-seed3"; bag.mkdir(parents=True)
+    (bag / "metadata.yaml").write_text("m")
+    (repo / "out" / "sc-seed3-chase.mp4").write_bytes(b"v")
+    monkeypatch.setattr(rg.rs, "REPO", repo)
+    _fake_docker_logs(monkeypatch)
+    kept = rg.keep_evidence(tmp_path / "gate", "sc", 3, since=time.time() + 60)
+    assert set(kept) == {"px4_log", "unreal_log"}
+
+
+def test_a_failed_copy_never_aborts_the_gate(tmp_path, monkeypatch):
+    repo = tmp_path / "repo"; bag = repo / "out" / "sc-seed3"; bag.mkdir(parents=True)
+    (bag / "metadata.yaml").write_text("m")
+    monkeypatch.setattr(rg.rs, "REPO", repo)
+    def hang(*a, **k):
+        raise rg.subprocess.TimeoutExpired("docker logs", 120)
+    monkeypatch.setattr(rg.subprocess, "run", hang)
+    monkeypatch.setattr("shutil.copytree", lambda *a, **k: (_ for _ in ()).throw(OSError("disk full")))
+    kept = rg.keep_evidence(tmp_path / "gate", "sc", 3, since=time.time() - 60)
+    assert kept == {"mcap": str(bag)}          # the original, since the copy failed

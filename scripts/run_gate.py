@@ -257,35 +257,64 @@ def _drops_total(runs) -> int:
 MAX_CONSECUTIVE_BRINGUP_FAILURES = 3
 
 
-def keep_evidence(outdir: Path, name: str, seed: int, *, flown: bool) -> dict:
+def keep_evidence(outdir: Path, name: str, seed: int, *, since: float) -> dict:
     """Copy one seed's evidence into the gate's own directory, and return where it went.
                                                                     (harness stress test, 2026-12-22)
     A gate used to record only out/<scenario>-seed<N> and the chase path, which the NEXT flight
     of that seed overwrites: re-reporting a September gate found all six files replaced. And a
     seed whose bring-up failed kept nothing at all, so the stress test's seed 4 ("no finite EKF
-    origin") could not be diagnosed. Copies are best-effort: a missing file is recorded as
-    missing, never raised, because evidence-keeping must not change a seed's verdict.
+    origin") could not be diagnosed.
+
+    ONLY FILES WRITTEN SINCE THE SEED STARTED (`since`) count. out/ is shared, so a seed that
+    never flew, or one flown without a chase camera, still finds an earlier flight's files there;
+    and a seed voided AFTER flying (a pose split) has real ones worth keeping. The outcome cannot
+    tell those apart; the file times can.                                     (review, PR 73)
+
+    Never raises: losing a copy must not change a verdict or abort a gate. If a copy fails, the
+    original path is returned instead.
     """
     import shutil
-    ev = outdir / "evidence"
-    ev.mkdir(parents=True, exist_ok=True)
-    tag = f"{name}-seed{seed}"
     kept = {}
-    if flown:
-        bag, video = rs.REPO / "out" / tag, rs.REPO / "out" / f"{tag}-chase.mp4"
-        if (bag / "metadata.yaml").exists():
+    ev = Path(os.path.abspath(outdir)) / "evidence"
+    tag = f"{name}-seed{seed}"
+
+    def fresh(p: Path) -> bool:
+        return p.exists() and p.stat().st_mtime >= since - 1       # 1 s: coarse file times
+
+    def attempt(what, fn):
+        try:
+            fn()
+        except (OSError, shutil.Error, subprocess.SubprocessError) as exc:
+            print(f"  evidence: could not keep the {what} of seed {seed}: {exc}")
+
+    def keep_bag():
+        bag = rs.REPO / "out" / tag
+        if fresh(bag / "metadata.yaml"):
+            kept["mcap"] = str(bag)
             shutil.copytree(bag, ev / tag, dirs_exist_ok=True)
             kept["mcap"] = str(ev / tag)
-        if video.exists():
-            shutil.copy2(video, ev / f"{tag}-chase.mp4")
-            kept["chase_video"] = str(ev / f"{tag}-chase.mp4")
-    # The containers' own logs, flown or not: for a failed bring-up they are the ONLY evidence.
-    for cname, key in (("sim-px4", "px4_log"), ("sim-unreal", "unreal_log")):
-        r = subprocess.run(["docker", "logs", "-t", cname], capture_output=True, text=True, timeout=120)
+
+    def keep_video():
+        video = rs.REPO / "out" / f"{tag}-chase.mp4"
+        if fresh(video):
+            kept["chase_video"] = str(video)
+            shutil.copy2(video, ev / video.name)
+            kept["chase_video"] = str(ev / video.name)
+
+    def keep_log(cname, key):
+        r = subprocess.run(["docker", "logs", "-t", cname], capture_output=True, text=True,
+                           errors="replace", timeout=120)
         if r.returncode == 0:
             path = ev / f"{tag}-{cname.split('-', 1)[1]}.log"
             path.write_text((r.stdout or "") + (r.stderr or ""))
             kept[key] = str(path)
+
+    attempt("directory", lambda: ev.mkdir(parents=True, exist_ok=True))
+    attempt("bag", keep_bag)
+    attempt("chase video", keep_video)
+    # The containers' own logs, flown or not: for a failed bring-up they are the ONLY evidence.
+    attempt("PX4 log", lambda: keep_log("sim-px4", "px4_log"))
+    attempt("Unreal log", lambda: keep_log("sim-unreal", "unreal_log"))
     return kept
 
 
@@ -531,9 +560,8 @@ def main() -> int:
                 ok, why = False, void_reason
             else:
                 ok, why = check_run(result, scenario, ncol, cdetail)
-        # Evidence into the gate's own directory, flown or not (keep_evidence).
-        _kept = keep_evidence(Path(a.outdir), name, seed,
-                              flown=(result.get("outcome") != "void"))
+        seconds = round(time.time() - t0, 1)               # the flight, not the copying below
+        _kept = keep_evidence(a.outdir, name, seed, since=t0)
         runs.append({
             "seed": seed, "passed": ok, "reason": why,
             "px4_log": _kept.get("px4_log"),
@@ -543,7 +571,7 @@ def main() -> int:
             # SIM-29: --no-distinct exists specifically for this path, so the mp4s are produced
             # by a gate run -- and were then unreferenced by the only report anyone reads for
             # one. An artifact nobody can find is not evidence.               (review, PR 50)
-            "chase_video": _kept.get("chase_video") or result.get("chase_video"),
+            "chase_video": _kept.get("chase_video"),
             # CARRY THE SENSOR EVIDENCE INTO THE REPORT.
             #
             # These are attached by run_flight to the dict it RETURNS. The per-seed <tag>.json is
@@ -562,11 +590,13 @@ def main() -> int:
             # The sensor diagnosis for a run that had already failed or voided for another
             # reason. Carried so a split-voided seed still says what its bag is missing.
             "sensor_evidence_note": result.get("sensor_evidence_note"),
+            "waypoints_reached": result.get("waypoints_reached"),
+            "waypoints_total": result.get("waypoints_total"),
             "waypoint_errors_m": result.get("waypoint_errors_m"),
             "worst_error_m": _worst(result.get("waypoint_errors_m")),
             "spawn_pose_applied": not a.reuse,
             "variant": variant,
-            "mcap": _kept.get("mcap") or f"out/{name}-seed{seed}",
+            "mcap": _kept.get("mcap"),            # None: this seed recorded no bag
             # GPU-LiDAR scans lost to an empty readback during this run (SIM-24). Recorded, and
             # deliberately NOT scored -- see the note where the totals are printed below.
             "lidar_readback_drops": result.get("lidar_readback_drops"),
@@ -575,7 +605,7 @@ def main() -> int:
             # same reasoning as the drop count, and nothing has ever exceeded it.
             "max_pose_split_m": result.get("max_pose_split_m"),
             "probe_written": result.get("probe_written"),
-            "seconds": round(time.time() - t0, 1),
+            "seconds": seconds,
         })
         # Recorded first, then stop: the aborting seed's VOID belongs in the report like any
         # other, and every seed already flown must survive.        (review, PR 58, 3rd pass)

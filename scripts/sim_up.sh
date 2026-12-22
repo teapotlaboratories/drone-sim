@@ -378,16 +378,27 @@ find_runners() {  # sets RUNNERS (pids) and RUNNER_CMDS -- see verify_down. Test
     # reported "TEARDOWN INCOMPLETE". Match the first non-option argument -- the script the
     # interpreter executes. A shell started with -c is skipped: if it really launched a
     # bring-up, that bring-up is its own process and is caught by its own argv.
-    local script="" arg
-    while IFS= read -r -d '' arg; do
-      [ -z "$script" ] || break
-      case "$arg" in
-        "$(readlink -f "/proc/$pid/exe" 2>/dev/null)"|*/bash|*/sh|*/dash|*/python|*/python3|*/python3.*|bash|sh|dash|python|python3|python3.*) ;;
-        -c) script="-c" ;;
-        -*) ;;
-        *) script="$arg" ;;
+    #
+    # Options are walked the way the interpreter does: a cluster holding `c` (-c, -lc) runs a
+    # string, and options that take a separate value must not have it read as the script
+    # (`python3 -W ignore run_gate.py`, `bash -euo pipefail sim_up.sh`).        (review, PR 73)
+    local script="" argv=() i=1
+    { mapfile -d '' -t argv < "/proc/$pid/cmdline"; } 2>/dev/null || continue
+    while [ "$i" -lt "${#argv[@]}" ]; do
+      case "$exe:${argv[$i]}" in
+        *:--) script="${argv[$((i+1))]:-}"; break ;;
+        python*:-[WX]) i=$((i+1)) ;;
+        python*:-[WX]?*|python*:--check-hash-based-pycs=*) ;;
+        python*:--check-hash-based-pycs|*:--rcfile|*:--init-file) i=$((i+1)) ;;
+        *:--*) ;;
+        *:-|*:-*c*|python*:-*m*) break ;;                 # stdin, a string, or a module
+        python*:-*) ;;
+        *:[-+]*[oO]) i=$((i+1)) ;;                        # bash -o NAME, -euo NAME, +O NAME
+        *:[-+]*) ;;
+        *) script="${argv[$i]}"; break ;;
       esac
-    done < "/proc/$pid/cmdline" 2>/dev/null
+      i=$((i+1))
+    done
     case "$(basename -- "$script" 2>/dev/null)" in
       sim_up.sh|run_scenario.py|run_gate.py) RUNNERS="$RUNNERS $pid"; RUNNER_CMDS="$RUNNER_CMDS
       $pid: $(printf '%s' "$cmd" | cut -c1-140)" ;;
