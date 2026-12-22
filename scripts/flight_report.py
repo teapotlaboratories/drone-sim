@@ -420,6 +420,7 @@ def gate_entries(gate_json):
     g = json.load(open(gate_json))
     d = os.path.dirname(os.path.abspath(gate_json))
     g_mtime = os.path.getmtime(gate_json)
+    began = g_mtime - g["wall_seconds"] if g.get("wall_seconds") else None
     out = []
     for r in g.get("runs") or []:
         seed = r.get("seed", "?")
@@ -428,8 +429,10 @@ def gate_entries(gate_json):
         errs = r.get("waypoint_errors_m") or []
         run = {"seed": seed, "scenario": g.get("scenario"), "wall_seconds": r.get("seconds"),
                "max_pose_split_m": r.get("max_pose_split_m"), "failure_reason": reason,
-               "waypoints_reached": len([e for e in errs if e is not None]),
-               "waypoints_total": len(errs) or "?"}
+               # One error is logged per waypoint REACHED, so their count is a total only for a
+               # pass; records from before 2026-12-22 carry nothing better.
+               "waypoints_reached": r["waypoints_reached"] if r.get("waypoints_reached") is not None else len(errs),
+               "waypoints_total": r.get("waypoints_total") or (len(errs) if verdict == "PASS" else "?")}
         notes = []
         bag = _host_path(r.get("mcap"))
         if bag and bag.endswith(".mcap"):
@@ -442,8 +445,12 @@ def gate_entries(gate_json):
         for what, path in (("bag", bag and os.path.join(bag, "metadata.yaml")), ("video", video)):
             if path and os.path.getmtime(path) > g_mtime + SAME_RUN_SLACK_S:
                 notes.append(f"{what} {path} was written after the gate record: a later flight; not used")
-                bag = None if what == "bag" else bag
-                video = None if what == "video" else video
+            elif path and began and os.path.getmtime(path) < began - SAME_RUN_SLACK_S:
+                notes.append(f"{what} {path} is older than the gate: an earlier flight; not used")
+            else:
+                continue
+            bag = None if what == "bag" else bag
+            video = None if what == "video" else video
         c = r.get("collisions")
         collisions = ("not measured" if c is None else "unknown (witness never armed)" if c == -1
                       else str(c))

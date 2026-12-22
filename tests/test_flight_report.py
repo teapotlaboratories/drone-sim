@@ -126,6 +126,30 @@ def test_gate_mode_rejects_evidence_written_after_the_gate(tmp_path, monkeypatch
     assert entry[5] is None and any("later flight" in n for n in entry[7])
 
 
+def test_gate_mode_rejects_evidence_older_than_the_gate(tmp_path, monkeypatch):
+    """A seed whose bring-up failed must not show an earlier gate's flight."""
+    import json, os, time
+    monkeypatch.setattr(fr, "REPO", str(tmp_path))
+    bag = tmp_path / "out" / "s-seed4"; bag.mkdir(parents=True)
+    (bag / "metadata.yaml").write_text("x")
+    old = time.time() - 86400
+    os.utime(bag / "metadata.yaml", (old, old))
+    g = tmp_path / "s-gate.json"
+    g.write_text(json.dumps({"scenario": "s", "wall_seconds": 900, "runs": [
+        {"seed": 4, "passed": False, "void": True, "reason": "bring-up", "mcap": "out/s-seed4"}]}))
+    (entry,) = fr.gate_entries(str(g))
+    assert entry[5] is None and any("earlier flight" in n for n in entry[7])
+
+
+def test_gate_mode_does_not_call_a_partial_mission_complete(tmp_path):
+    g = _gate(tmp_path, [
+        {"seed": 1, "passed": False, "reason": "timeout", "waypoint_errors_m": [0.2],
+         "waypoints_reached": 1, "waypoints_total": 4},
+        {"seed": 2, "passed": False, "reason": "timeout", "waypoint_errors_m": [0.2]}])
+    runs = [e[2] for e in fr.gate_entries(g)]
+    assert [(r["waypoints_reached"], r["waypoints_total"]) for r in runs] == [(1, 4), (1, "?")]
+
+
 def test_px4_warnings_read_a_log_file_directly(tmp_path):
     log = tmp_path / "citysample-gate1-seed4-px4.log"
     log.write_text("x WARN  [ekf2] no origin\n")

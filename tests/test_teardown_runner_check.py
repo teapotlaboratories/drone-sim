@@ -33,18 +33,21 @@ def test_only_processes_running_a_runner_are_flagged(tmp_path):
         return subprocess.Popen(argv, start_new_session=True, **kw)
     procs = {
         "mention": spawn(["bash", "-c", "sleep 30 # ./scripts/sim_up.sh --down; run_gate.py"]),
+        "mention -lc": spawn(["bash", "-lc", "sleep 30; : ./scripts/sim_up.sh"]),
         "tail": spawn(["tail", "-f", str(REPO / "scripts" / "sim_up.sh")], stdout=subprocess.DEVNULL),
         "sim_up": spawn(["bash", str(tmp_path / "sim_up.sh")]),
         "run_gate": spawn([sys.executable, str(tmp_path / "run_gate.py")]),
         "run_gate -u": spawn([sys.executable, "-u", str(tmp_path / "run_gate.py")]),
+        "run_gate -W": spawn([sys.executable, "-W", "ignore", str(tmp_path / "run_gate.py")]),
+        "sim_up -euo": spawn(["bash", "-euo", "pipefail", str(tmp_path / "sim_up.sh")]),
     }
     try:
         time.sleep(0.5)
-        r = subprocess.run(["bash", "-c", _find_runners_fn() + '\nfind_runners; echo "$RUNNERS"'],
+        r = subprocess.run(["bash", "-c", "set -euo pipefail\n" + _find_runners_fn() + '\nfind_runners; echo "$RUNNERS"'],
                            capture_output=True, text=True, timeout=60)
         flagged = set(r.stdout.split())
-        want = {str(procs[k].pid) for k in ("sim_up", "run_gate", "run_gate -u")}
-        dont = {str(procs[k].pid) for k in ("mention", "tail")}
+        want = {str(procs[k].pid) for k in procs if not k.startswith(("mention", "tail"))}
+        dont = {str(procs[k].pid) for k in procs if k.startswith(("mention", "tail"))}
         assert want <= flagged, f"missed a running runner: {want - flagged}"
         assert not (dont & flagged), f"flagged a process that only mentions one: {dont & flagged}"
     finally:
