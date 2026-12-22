@@ -184,7 +184,7 @@ Two things that stay true and are easy to get wrong:
 
 - **`use_sim_time` still defaults to false.** Enabling it without a `/clock` publisher
   freezes every timer, so a stack launched without one must fail visibly rather than hang.
-- **Sim time is not locked to wall time, and on this simulator it is not even lockstepped.**
+- **Sim time is not locked to wall time, and lockstep does not change that for the ROS 2 graph.**
   On the retired Gazebo stack the divergence was measured — aggregate RTF **0.9733**, so
   ~2.7% — which is enough for a wall-clock timeout to fire early in a way that reads as a
   flight failure. On the current simulator there is no equivalent guarantee at all:

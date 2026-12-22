@@ -485,8 +485,55 @@ def world_cvar_args(scenario: dict) -> list:
     for name, value in cvars.items():
         if isinstance(value, bool) or not isinstance(value, (int, float, str)):
             raise ValueError(f"world_cvars.{name}: give a number or a plain string, got {value!r}")
-        out.append(f"{name}={value}")
+        pair = f"{name}={value}"
+        # THE SAME RULE AS sim_up.sh, checked HERE TOO, at load.                  (review, PR 71)
+        # Left to sim_up.sh alone, a bad value surfaced as a bring-up failure -- in a gate, one
+        # VOID seed after another until the consecutive-failure cap -- instead of a config error.
+        if not CVAR_RE.fullmatch(pair):
+            raise ValueError(f"world_cvars.{name}: {value!r} -- names are letters, digits, '_' and '.', "
+                             "values letters, digits, '_', '.', '+', '-' (the value reaches a shell)")
+        out.append(pair)
     return out
+
+
+# Mirrors the [[ =~ ]] test in sim_up.sh; tests/test_world_cvars.py checks the two agree.
+CVAR_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_.]*=[A-Za-z0-9_.+-]+")
+CVAR_ARG_RE = re.compile(r"-ini:Engine:\[ConsoleVariables\]:([A-Za-z_][A-Za-z0-9_.]*=[A-Za-z0-9_.+-]+)")
+
+
+def running_world_cvars():
+    """The `--cvar`s the ALREADY-RUNNING renderer was started with, as a sorted list of
+    "NAME=VALUE", or None when docker cannot answer.                            (review, PR 71)
+
+    Read back from the container's own command, not assumed from the scenario: a reused stack
+    was brought up by whoever ran sim_up.sh, which never reads a scenario.
+    """
+    try:
+        r = sh(["docker", "inspect", UNREAL, "--format", "{{json .Config.Cmd}}"], timeout=30)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if r.returncode != 0:
+        return None
+    return sorted(CVAR_ARG_RE.findall(r.stdout or ""))
+
+
+def assert_reused_stack_cvars(scenario: dict, *, force: bool = False):
+    """A reused stack must carry the scenario's world_cvars -- or the flight runs in a world
+    the scenario does not describe (CitySample WITH traffic, the SIM-62 failure). Raises like a
+    world mismatch; returns what the stack is running, or None if undeterminable.  (review, PR 71)
+    """
+    running = running_world_cvars()
+    want = sorted(world_cvar_args(scenario))
+    if running is None or force or running == want:
+        return running
+    raise WorldMismatchError(
+        "console-variable mismatch on a REUSED stack: this scenario needs\n"
+        f"    {', '.join(want) or '(none)'}\n"
+        "but the running renderer was started with\n"
+        f"    {', '.join(running) or '(none)'}\n\n"
+        "They are read at level load, so the stack must be brought up with them: "
+        + ("./scripts/sim_up.sh " + " ".join(f"--cvar {c}" for c in want) if want else "./scripts/sim_up.sh")
+        + " (plus your other flags), or run without --no-restart / --reuse, or pass --force-world.")
 
 
 def load_scenario(path: Path) -> dict:
@@ -1139,6 +1186,12 @@ def run_flight(scenario: dict, seed: int, world: str = "", stack_restarted: bool
     _world_forced = bool(force_world and world and _declared
                          and not same_world(world, _declared))
     _reused_world = "" if stack_restarted else assert_reused_stack_matches(world, force=force_world)
+    # What the renderer ACTUALLY runs with, restarted or reused: read back from the container.
+    # Falls back to the scenario's own list only when docker cannot answer after a restart.
+    _cvars_running = (running_world_cvars() if stack_restarted
+                      else assert_reused_stack_cvars(scenario, force=force_world))
+    if _cvars_running is None and stack_restarted:
+        _cvars_running = sorted(world_cvar_args(scenario))
 
     mission = scenario.get("mission", {})
     tol = scenario.get("tolerances", {})
@@ -1273,8 +1326,11 @@ def run_flight(scenario: dict, seed: int, world: str = "", stack_restarted: bool
         "world_forced": bool(_world_forced),
         "origin_geopoint": (scenario.get("origin_geopoint") or None) if stack_restarted else None,
         "spawn_declared": (scenario.get("spawn") or None) if stack_restarted else None,
-        # Null under --no-restart: the reused stack's console variables are unknown here.
-        "world_cvars": (scenario.get("world_cvars") or None) if stack_restarted else None,
+        # What the renderer was STARTED with, read back from its container -- also on a reused
+        # stack, so `run_gate --reuse` records the cvars its single bring-up applied.
+        # None only when docker could not answer.                      (review, PR 71)
+        "world_cvars": ({c.split("=", 1)[0]: c.split("=", 1)[1] for c in _cvars_running}
+                        if _cvars_running is not None else None),
     }
 
     drops_before = readback_drops()
@@ -1615,11 +1671,8 @@ def main() -> int:
             sys.exit(f"--no-restart given but container {ROS2} is not running; "
                      "bring the stack up with ./scripts/sim_up.sh first")
         print("stack    : reusing (spawn pose NOT applied)")
-        if world_cvar_args(scenario):
-            # Read at level load, so a reused stack keeps whatever the bring-up set. Said out
-            # loud because the flight would otherwise look like it ran under them.  (SIM-62)
-            print("WARNING  : world_cvars NOT applied -- they are set at bring-up, and this stack "
-                  "was already up: " + ", ".join(world_cvar_args(scenario)), file=sys.stderr)
+        # world_cvars are read at level load; run_flight checks the reused stack carries them
+        # and refuses it otherwise (assert_reused_stack_cvars).          (review, PR 71)
     else:
         print("stack    : cold-starting via sim_up.sh")
         restart_stack(variant, world, a.settings, scenario=scenario)

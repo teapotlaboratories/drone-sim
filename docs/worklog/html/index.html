@@ -123,15 +123,23 @@ footer{margin-top:70px;border-top:3px solid var(--ink);padding-top:16px;font-fam
       <span class="pill p-stop">seed 2: SIM-63</span>
     </div>
   </a>
+  <a class="card" href="2026-12-22-sim60-lockstep-ab-and-default.html">
+    <span class="k">2026-12-22 · SIM-60</span>
+    <h3>Lockstep: A/B and the default</h3>
+    <p>The repeat flight matched by the wall clock, not PX4&rsquo;s. An eight-flight A/B then found no measurable difference between lockstep on and off; four flights were lost on both sides alike, two to CitySample traffic and two to a landing fault later filed as SIM-63. The owner chose lockstep on, and the shipped settings flew seed&nbsp;3 <strong>2/2</strong>.</p>
+    <div class="tags">
+      <span class="pill p-ok">LockStep on</span>
+      <span class="pill p-warn">A/B: no difference</span>
+    </div>
+  </a>
   <a class="card" href="2026-12-21-sim60-lockstep.html">
     <span class="k">2026-12-21 · SIM-60 · SIM-61</span>
     <h3>Lockstep, and the LiDAR&rsquo;s cost</h3>
-    <p>The two follow-ups from the 4.0.0 upgrade. Lockstep comes up on Blocks with zero PX4 timeouts and on CitySample after four self-recovering resets; the SIM-59 stall did not reproduce. Two gate flights with lockstep on passed <strong>2/2</strong>, lockstep unbroken in flight; an eight-flight A/B then found no measurable difference, with four flights lost on both sides alike (two to CitySample traffic, two to a landing fault later filed as SIM-63), and the owner chose lockstep on as the default. A source read shows the bring-up&rsquo;s <code>simPause</code> shares lockstep&rsquo;s pause switch. The GPU-LiDAR still costs <strong>97 vs 62&nbsp;ms</strong> a frame, the same penalty as on 3.4.1, so it stays off.</p>
+    <p>The two follow-ups from the 4.0.0 upgrade. Lockstep comes up on Blocks with zero PX4 timeouts and on CitySample after four self-recovering resets; the SIM-59 stall did not reproduce. The first gate flight with lockstep on passed <strong>2/2</strong>, lockstep unbroken from arming to landing. A source read shows the bring-up&rsquo;s <code>simPause</code> shares lockstep&rsquo;s pause switch. The GPU-LiDAR still costs <strong>97 vs 62&nbsp;ms</strong> a frame, the same penalty as on 3.4.1, so it stays off.</p>
     <div class="tags">
       <span class="pill p-ok">lockstep up, 2 worlds</span>
       <span class="pill p-stop">LiDAR +35 ms</span>
-      <span class="pill p-ok">A/B: no difference</span>
-      <span class="pill p-ok">LockStep on</span>
+      <span class="pill p-ok">gate 2/2 with lockstep</span>
     </div>
   </a>
   <a class="card" href="2026-12-21-sim59-cosys-airsim-4-0-0.html">

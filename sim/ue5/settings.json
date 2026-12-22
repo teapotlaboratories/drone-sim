@@ -49,9 +49,10 @@
       "_comment_lockstep": [
         "ON (SIM-60, 2026-12-21, the owner's choice). Cosys-AirSim 5.8-v4.0.0 fixed upstream issue",
         "129, so the flag works: AirSim pauses its physics after each HIL_SENSOR until PX4 answers.",
-        "Measured in 6 CitySample gate flights with it on, against 4 with it off (worklog",
-        "2026-12-21-sim60-lockstep): no in-flight lockstep reset or PX4 sensor timeout, and",
-        "outcomes identical per seed to lockstep off. EXPECT a few",
+        "Flown in 7 CitySample gate flights with it on: 6 compared against 4 with it off, plus a",
+        "confirmation on these exact settings (worklogs 2026-12-21-sim60-lockstep and",
+        "2026-12-22-sim60-lockstep-ab-and-default). No in-flight lockstep reset or PX4 sensor",
+        "timeout, and outcomes identical per seed to lockstep off. EXPECT a few",
         "'timeout on HilActuatorControlsMessage, resetting lock step mode' lines during BRING-UP:",
         "that is upstream's documented 1 s self-recovery from load hitches, not a fault.",
         "What it does NOT give: step-for-step repeatable runs. The mission comes from a ROS 2 node",
