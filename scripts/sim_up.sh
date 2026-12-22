@@ -292,6 +292,23 @@ if [ -n "$SPAWN" ] || [ -n "$ORIGIN" ]; then
   python3 "$REPO/scripts/apply_spawn.py" "${args[@]}" || die "spawn rejected; not starting"
 fi
 
+# LOCKSTEP NEEDS THE PATCHED PLUGIN, and a world converted before the patch still carries the old
+# one. The only other sign is "no finite EKF origin", now and then.        (SIM-67; review, PR 74)
+lockstep_plugin_ok() {  # lockstep_plugin_ok SETTINGS WORLD_DIR
+  python3 -c 'import json,sys
+v = (json.load(open(sys.argv[1], encoding="utf-8-sig")).get("Vehicles") or {}).values()
+sys.exit(0 if any(x.get("LockStep") is True for x in v if isinstance(x, dict)) else 1)' "$1" || return 0
+  local h="$2/Plugins/AirSim/Source/ThirdParty/AirSimAirLib/include/common/common_utils/ScheduledExecutor.hpp"
+  [ ! -f "$h" ] || grep -q pause_mutex_ "$h"   # no source shipped with the plugin: cannot tell
+}
+WORLD_DIR="$REPO/vendor/Cosys-AirSim/Unreal/Environments/Blocks"
+[ -n "$WORLD" ] && WORLD_DIR=$(dirname "$WORLD")
+lockstep_plugin_ok "$SETTINGS" "$WORLD_DIR" || die "LockStep is on, but the AirSim plugin in $WORLD_DIR
+  predates patch 0012 and can freeze for good (SIM-67). Rebuild it:
+    ./scripts/build_blocks.sh
+    ./scripts/convert_world.sh <world.uproject> --map <Map> --force      # for a world other than Blocks
+  or set \"LockStep\": false in your settings."
+
 fi   # end of the bring-up-only preparation skipped by --down
 
 # --------------------------------------------------------------------------------------

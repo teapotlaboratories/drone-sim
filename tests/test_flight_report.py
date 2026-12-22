@@ -166,7 +166,7 @@ def test_soak_draws_recovery_and_freeze_apart(tmp_path):
         "n\tresult\tup_s\tpoll_timeouts\tlockstep_enabled\tlockstep_resets\tdown_rc\n"
         "1\tOK\t84\t1\t2\t1\t0\n2\tFROZEN\t200\t30\t1\t0\t0\n3\tFAILED\t9\t0\t0\t0\t0\n4\tOK\t80\t0\t1\t0\t1\n")
     got = fr.soak_entries(str(tmp_path))
-    assert [e[1] for e in got] == ["PASS", "FAIL", "VOID", "FAIL"]      # 4: teardown left something
+    assert [e[1] for e in got] == ["PASS", "FAIL", "FAIL", "FAIL"]      # 4: teardown left something
     assert [round(t) for t in got[0][3]] == [4] and round(got[0][4]) == 30
     html, verdicts = fr.soak_html(str(tmp_path), [f"before={tmp_path}/002-px4.log"], "why")
     assert "1 of 4 PASS" in html and html.count("stroke:var(--bad)") == 1 + 30 + 30 and len(verdicts) == 4
@@ -182,3 +182,14 @@ def test_malformed_notes_are_refused_not_dropped(tmp_path, monkeypatch, capsys):
         fr.main()
     assert e.value.code == 2 and "batch-1" in capsys.readouterr().err
     assert not (tmp_path / "r.html").exists()
+
+
+def test_compare_is_scored_by_its_log_and_needs_timestamps(tmp_path):
+    ok, bare = tmp_path / "ok.log", tmp_path / "bare.log"
+    ok.write_text("2026-12-22T09:32:01.1Z poll timeout\n2026-12-22T09:32:30.1Z ready\n")
+    bare.write_text("poll timeout\n" * 9)
+    (tmp_path / "soak.tsv").write_text("n\tresult\tup_s\tlockstep_resets\tdown_rc\n1\tOK\t80\t0\t0\n")
+    html, _ = fr.soak_html(str(tmp_path), [f"healthy={ok}"], "why")
+    assert 'class="st-bad"' not in html
+    with pytest.raises(SystemExit, match="no timestamped lines"):
+        fr.poll_timeout_times(str(bare))

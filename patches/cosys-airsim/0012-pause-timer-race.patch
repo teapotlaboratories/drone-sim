@@ -15,8 +15,9 @@ Symptom: PX4 healthy, then endless "simulator_mavlink poll timeout"; its DDS cli
 creates a topic; sim_up.sh reports "no finite EKF origin". Seen in the logs of 1 bring-up of 12 on
 2026-12-22 (a second failed the same way but kept no logs, and may have been 0013's bug).
 
-One mutex now covers the pause state. It is NOT mutex_: the loop holds that while it runs the
-callback, and the callback calls pauseForTime.
+One mutex now covers paused_ and its timer. It is NOT mutex_: the loop holds that while it runs the
+callback, and the callback calls pauseForTime. The loop's frame countdown (continueForFrames) has a
+similar race and is left as upstream has it: lockstep does not use it, and neither does this project.
 
 Adds a member, so every binary compiling this header must be rebuilt together. libAirLib.a
 contains no ScheduledExecutor symbol; only the Unreal plugin does.
