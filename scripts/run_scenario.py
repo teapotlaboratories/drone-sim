@@ -469,6 +469,26 @@ def _validate_waypoints(doc: dict) -> None:
                              f"{w['lat']}, {w['lon']}")
 
 
+def world_cvar_args(scenario: dict) -> list:
+    """`world_cvars:` -> ["NAME=VALUE", ...] for `sim_up.sh --cvar`.              (SIM-62)
+
+    Unreal console variables the WORLD reads at level load -- e.g. CitySample's traffic
+    density, which spawns once and is too late to change after bring-up. A scenario states
+    them because they are part of the conditions it flies in; sim_up.sh validates the
+    characters, this checks the shape. Booleans are refused: YAML `true` would reach Unreal
+    as "True", which a float or int console variable does not parse.
+    """
+    cvars = scenario.get("world_cvars") or {}
+    if not isinstance(cvars, dict):
+        raise ValueError(f"scenario `world_cvars:` must be a mapping NAME: VALUE, got {type(cvars).__name__}")
+    out = []
+    for name, value in cvars.items():
+        if isinstance(value, bool) or not isinstance(value, (int, float, str)):
+            raise ValueError(f"world_cvars.{name}: give a number or a plain string, got {value!r}")
+        out.append(f"{name}={value}")
+    return out
+
+
 def load_scenario(path: Path) -> dict:
     try:
         import yaml
@@ -772,6 +792,7 @@ def restart_stack(variant: dict, world: str = "", settings: str = "", *,
         cmd += ["--world", world]
     if settings:
         cmd += ["--settings", settings]
+    cmd += [f"--cvar={c}" for c in world_cvar_args(sc)]
     r = sh(cmd, timeout=1200, capture=False)
     if r.returncode != 0:
         raise RuntimeError(f"sim_up.sh failed (exit {r.returncode}) — stack not flyable")
@@ -1252,6 +1273,8 @@ def run_flight(scenario: dict, seed: int, world: str = "", stack_restarted: bool
         "world_forced": bool(_world_forced),
         "origin_geopoint": (scenario.get("origin_geopoint") or None) if stack_restarted else None,
         "spawn_declared": (scenario.get("spawn") or None) if stack_restarted else None,
+        # Null under --no-restart: the reused stack's console variables are unknown here.
+        "world_cvars": (scenario.get("world_cvars") or None) if stack_restarted else None,
     }
 
     drops_before = readback_drops()
@@ -1592,6 +1615,11 @@ def main() -> int:
             sys.exit(f"--no-restart given but container {ROS2} is not running; "
                      "bring the stack up with ./scripts/sim_up.sh first")
         print("stack    : reusing (spawn pose NOT applied)")
+        if world_cvar_args(scenario):
+            # Read at level load, so a reused stack keeps whatever the bring-up set. Said out
+            # loud because the flight would otherwise look like it ran under them.  (SIM-62)
+            print("WARNING  : world_cvars NOT applied -- they are set at bring-up, and this stack "
+                  "was already up: " + ", ".join(world_cvar_args(scenario)), file=sys.stderr)
     else:
         print("stack    : cold-starting via sim_up.sh")
         restart_stack(variant, world, a.settings, scenario=scenario)

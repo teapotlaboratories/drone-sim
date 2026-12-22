@@ -1,0 +1,68 @@
+"""SIM-62: Unreal console variables a scenario sets at bring-up (CitySample's moving traffic)."""
+import importlib.util
+import subprocess
+from pathlib import Path
+
+import pytest
+import yaml
+
+REPO = Path(__file__).resolve().parents[1]
+_spec = importlib.util.spec_from_file_location("run_scenario", REPO / "scripts" / "run_scenario.py")
+rs = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(rs)
+
+
+def test_world_cvars_become_name_value_pairs():
+    sc = {"world_cvars": {"MassTraffic.NumTrafficVehiclesScale": 0, "a.b": 0.5, "c": "x"}}
+    assert rs.world_cvar_args(sc) == ["MassTraffic.NumTrafficVehiclesScale=0", "a.b=0.5", "c=x"]
+
+
+def test_no_world_cvars_means_no_arguments():
+    assert rs.world_cvar_args({}) == []
+    assert rs.world_cvar_args({"world_cvars": None}) == []
+
+
+@pytest.mark.parametrize("bad", [{"world_cvars": ["a=1"]}, {"world_cvars": {"a": True}},
+                                 {"world_cvars": {"a": [1]}}])
+def test_malformed_world_cvars_are_refused(bad):
+    with pytest.raises(ValueError):
+        rs.world_cvar_args(bad)
+
+
+def test_every_citysample_scenario_switches_moving_traffic_off():
+    """The traffic is what lost 4 of 8 gate flights in the SIM-60 A/B, on both sides alike."""
+    found = 0
+    for p in sorted((REPO / "scenarios").glob("*.yaml")):
+        sc = yaml.safe_load(p.read_text())
+        if "CitySample" not in str(sc.get("world", "")):
+            continue
+        found += 1
+        assert (sc.get("world_cvars") or {}).get("MassTraffic.NumTrafficVehiclesScale") == 0, p.name
+    assert found >= 4
+
+
+def _sim_up_parse(args):
+    """Run sim_up.sh's own --cvar parsing and validation, extracted, without bringing anything up."""
+    src = (REPO / "scripts" / "sim_up.sh").read_text().splitlines()
+    def block(start):
+        i = next(n for n, l in enumerate(src) if l.startswith(start))
+        j = next(n for n in range(i, len(src)) if src[n] == "done")
+        return "\n".join(src[i:j + 1])
+    snippet = block("CVARS=()") + "\n" + block("# --cvar VALUES")
+    prog = 'die(){ echo "DIE: $*"; exit 1; }; usage(){ :; }; set -- "$@"\n' + snippet + '\necho "$UE_CVAR_ARGS"'
+    r = subprocess.run(["bash", "-c", prog, "_", *args], capture_output=True, text=True)
+    return r.returncode, r.stdout.strip()
+
+
+def test_sim_up_turns_cvars_into_quoted_ini_overrides():
+    rc, out = _sim_up_parse(["--cvar", "MassTraffic.NumTrafficVehiclesScale=0", "--cvar=a.b=1.5"])
+    assert rc == 0
+    assert out == ("'-ini:Engine:[ConsoleVariables]:MassTraffic.NumTrafficVehiclesScale=0' "
+                   "'-ini:Engine:[ConsoleVariables]:a.b=1.5'")
+
+
+@pytest.mark.parametrize("bad", ["x=1;echo", "x=$HOME", "bad name=1", "x='1'", "x=", "=1"])
+def test_sim_up_refuses_cvars_that_would_be_shell_syntax(bad):
+    """The value is pasted into a `bash -lc` string in another container."""
+    rc, out = _sim_up_parse(["--cvar", bad])
+    assert rc == 1 and out.startswith("DIE:"), (bad, out)

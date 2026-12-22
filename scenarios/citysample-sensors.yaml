@@ -38,6 +38,21 @@ sensors:
   - magnetometer
   - odometry
 
+# NO MOVING TRAFFIC.                                                                 (SIM-62)
+#
+# CitySample simulates moving traffic, and its cars do not know the aircraft is there. In the
+# SIM-60 A/B, a car drove into the aircraft at seed 1's spawn point on both sides alike (PX4:
+# accelerometer bias, then "timeout in state takeoff") -- the environment, scored FAIL. This is
+# a flight scenario, not a traffic test, so moving traffic is switched off; seed 1 then flew
+# 2/2. Parked cars stay: they are static scenery, part of what the aircraft flies over.
+# (Seed 2's landing failure was first blamed on traffic too. It is not: it fails the same way
+# with traffic off -- SIM-63.)
+#
+# Read ONCE, when traffic spawns at level load, so it reaches Unreal on the command line
+# (sim_up.sh --cvar), and does NOT apply under run_scenario.py --no-restart.
+world_cvars:
+  MassTraffic.NumTrafficVehiclesScale: 0
+
 # TAKEOFF CORRIDOR, MEASURED NOT GUESSED.                                          (SIM-44)
 #
 # Without this the spawn is the world origin, which sits in a plaza under trees. Once collisions
