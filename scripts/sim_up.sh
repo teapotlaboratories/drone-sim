@@ -123,7 +123,7 @@ DISPLAY_GEOM=${DISPLAY_GEOM:-1920x1080}
 #
 # If you would rather publish it, name ONE address rather than widening to 0.0.0.0:
 #
-#     WEB_BIND=127.0.0.1,100.127.184.189 ./scripts/sim_up.sh --display
+#     WEB_BIND=127.0.0.1,<overlay-ip> ./scripts/sim_up.sh --display
 #
 # A COMMA-SEPARATED LIST, and keeping 127.0.0.1 in it matters: publishing MOVES the binding
 # rather than widening it, so naming only the overlay address takes loopback away and the

@@ -621,7 +621,7 @@ All three ports are required: the page, the websocket and the video are separate
 To publish it instead, name the addresses — `WEB_BIND` takes a comma-separated list:
 
 ```bash
-WEB_BIND=127.0.0.1,100.127.184.189 ./scripts/sim_up.sh --display   # loopback + netbird
+WEB_BIND=127.0.0.1,<overlay-ip> ./scripts/sim_up.sh --display   # loopback + netbird
 ```
 
 **Keep `127.0.0.1` in the list.** Publishing *moves* a binding rather than widening it, so naming
@@ -629,8 +629,8 @@ only the overlay address takes loopback away and the browser on the simulator's 
 working. Do not use `0.0.0.0`: that publishes on every interface, which is how MAVLink port 14540
 ended up reachable over the overlay once already (`sim_up.sh`, `NET_MODE` header).
 
-Verified over a netbird overlay 2026-09-01: the page loaded from `100.127.184.189:8080` connected
-rosbridge at `100.127.184.189:9090` and rewrote both video URLs to the same address.
+Verified over a netbird overlay 2026-09-01: the page loaded from `<overlay-ip>:8080` connected
+rosbridge at `<overlay-ip>:9090` and rewrote both video URLs to the same address.
 
 **What stands in front of the aircraft once it is published.** Not this page — it has no login.
 On an overlay it is the overlay's own access control (enrolled peers plus whatever policy you
