@@ -234,6 +234,7 @@ footer{margin-top:70px;border-top:3px solid var(--ink);padding-top:16px;font-fam
 <li>I first argued that AirSim logs a lockstep reset when PX4 goes away. The kill test showed it does not.</li>
 <li>The first soak used the wrong spawn height; its one bring-up failed and was not counted.</li>
 <li>The first <code>0012</code> diff changed every line ending in the file.</li>
+<li>Editing that patch&rsquo;s text during the review broke its line endings again, so one commit held a patch that did not apply. Tests and CI were green. A test now catches it.</li>
 <li>The first report render dropped both explanations silently. The generator now refuses a malformed notes file.</li>
 </ul>
 
