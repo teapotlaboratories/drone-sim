@@ -34,26 +34,10 @@ description: >-
 # resolved path. That is the intended failure: readable, not a silent fallback.
 world: ${DRONE_SIM_WORLDS}/CitySample/CitySample.uproject
 
-# NO MOVING TRAFFIC.                                                                 (SIM-62)
-#
-# CitySample simulates moving traffic, and its cars do not know the aircraft is there. In the
-# SIM-60 A/B, a car drove into the aircraft at seed 1's spawn point on both sides alike (PX4:
-# accelerometer bias, then "timeout in state takeoff") -- the environment, scored FAIL. This is
-# a flight scenario, not a traffic test, so moving traffic is switched off; seed 1 then flew
-# 2/2.
-#
-# NO PARKED VEHICLES EITHER.                                                         (SIM-63)
-#
-# Seed 2's spawn jitter puts its take-off and landing point against a parked truck
-# (BP_vehTruck_vehicle04_Sandbox_C_0). The rendered aircraft stops against it, but AirSim's physics
-# does not take a vehicle's side as ground, so the simulated aircraft sinks through the road
-# (-24 m at 1.8 m/s) and the landing never completes: "timeout in state land" in every CitySample
-# gate from 2026-09-01 to 2026-12-21. With parked vehicles off, seed 2 flew 2/2 (2026-12-22). The
-# streets are emptier for it; flying CitySample by hand with sim_up.sh keeps both kinds of car.
-#
-# Both are read ONCE, when the vehicles spawn at level load, so they reach Unreal on the command
-# line (sim_up.sh --cvar). Under run_scenario.py --no-restart / --reuse the runner refuses a stack
-# that was not started with them.
+# NO MOVING OR PARKED VEHICLES (SIM-62, SIM-63). CitySample's cars do not see the aircraft: a moving
+# car hit seed 1 at its spawn point, and seed 2 landed against a parked truck its physics would not
+# take as ground. Read at level load, so set on Unreal's command line at bring-up. Why, the
+# evidence and the cost (empty streets): scenarios/README.md -> world_cvars.
 world_cvars:
   MassTraffic.NumTrafficVehiclesScale: 0
   MassTraffic.NumParkedVehiclesScale: 0
