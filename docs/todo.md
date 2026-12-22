@@ -4433,9 +4433,59 @@ takeoff case has a different root (the two failures are 2 of 7, so the rate is l
 
 ---
 
+## `SIM-66` — confirm a scenario's `world_cvars` were actually applied by Unreal
+
+**Status:** 🔵 **OPEN, filed 2026-12-22.** From the PR 72 review.
+
+`world_cvars` reach Unreal as `-ini:Engine:[ConsoleVariables]` overrides, and the runner checks a
+reused stack's command line, but nothing confirms Unreal *applied* them: an unknown name is ignored
+silently. If CitySample's Traffic plugin renamed `MassTraffic.NumParkedVehiclesScale`, the override
+would do nothing and seed 2 would be back against its parked truck, with no clue why.
+
+**Tried in PR 72 and removed:** run each name as a console command over AirSim's
+`simRunConsoleCommand`, then read the value Unreal prints from the container log. A live CitySample
+bring-up showed **nothing** printed, for known names as for an unknown one: AirSim runs the command
+through `APlayerController::ConsoleCommand` (`AirBlueprintLib.cpp`, `RunConsoleCommand`), whose
+reply goes to the in-game console, not the log. Candidates: an Unreal command that writes to the
+log (for example `DumpConsoleCommands`, or a log category), counting parked-vehicle actors, or a
+small plugin-side RPC that reads a console variable.
+
+---
+
+## `SIM-64` — `sim_up.sh --down` called from a wrapper script flags the wrapper itself
+
+**Status:** 🔵 **OPEN, filed 2026-12-22.** Seen in six teardowns on 2026-12-21/22.
+
+When a script runs a flight and then calls `./scripts/sim_up.sh --down`, the "detached bring-up /
+runner" check reports that script as `STILL RUNNING` and exits 1 ("TEARDOWN INCOMPLETE"), although
+every container, process, display and GPU check is clean. In `out/sim63/verify-seed{1,2,3}/down.log`
+it is the same PID each time: the wrapper. The check cannot tell its caller from a runaway runner,
+so every wrapper's teardown reads as a failure, and a real one would look the same. Fix: exclude
+the calling process tree from the check, and test it with a wrapper.
+
+---
+
+## `SIM-65` — the simulated GPS altitude does not follow AirSim's ground truth
+
+**Status:** 🔵 **OPEN, filed 2026-12-22.** From the SIM-63 bag.
+
+When the physics sank the aircraft through the road at seed 2, AirSim's ground truth and PX4's
+estimate went to −24 m together, while `/airsim_node/PX4/gps/gps` altitude stayed near +0.4 m
+(table in `2026-12-22-sim63-seed2-lands-against-a-parked-truck.md`). The GPS is not derived from the
+same position as ground truth. Harmless while the physics is sane; but it means a GPS check cannot
+detect this failure, and PX4 fused a GPS that disagreed with every other sensor without flagging
+it. Find where Cosys-AirSim computes the GPS altitude.
+
+---
+
 ## `SIM-63` — seed 2 never finishes landing: PX4 thinks it is still descending, 25 m underground
 
-**Status:** 🟡 **DIAGNOSED 2026-12-22 — not new: it is `SIM-44`'s open half, seen from the bag.**
+**Status:** 🟡 **WORKED AROUND 2026-12-22 — parked vehicles off; CitySample gate seeds 1–3 all 2/2.
+The physics fault is NOT fixed** (PR 72 review): AirSim's integrator still sinks through any
+contact it does not take as ground. This removes the one obstacle that showed it in the gate; a
+hand flight in CitySample (cars kept), another world or another seed can still land against a
+vehicle or prop and sink. The cure stays open as `SIM-44`'s downward survey and the SIM-27 family.
+It was `SIM-44`'s open half, seen from the bag.
 Worklog `2026-12-22-sim63-seed2-lands-against-a-parked-truck.md`.
 
 **PX4's estimate is right; the physics is what sinks.** AirSim's own ground truth
@@ -4450,6 +4500,21 @@ long before 4.0.0, lockstep or traffic-off. SIM-45 already named it: *"the parke
 handoff names"*, at the same +1.73 m/s. Filing this as new was a miss; the backlog said so.
 
 The original report below described PX4's estimate as drifting. It is not: it tracks the physics.
+
+**Tested 2026-12-22 (owner-approved, SITL): parked vehicles off fixes it.** Seed 2 flown with
+`MassTraffic.NumParkedVehiclesScale: 0` added to the gate scenario's `world_cvars` (a scratch copy;
+the committed scenarios are unchanged): **2/2, 191.6 s**, the first seed 2 pass in a CitySample
+gate since 2026-09-01. The height trace returns to take-off level and stops (−0.20 m), and the
+last chase frames show an empty road where the truck stood: it was a Mass parked vehicle. Report:
+`out/reports/2026-12-22-sim63-seed2-parked-off.html`.
+
+**Landed as the default, and verified.** All four CitySample scenarios set
+`MassTraffic.NumParkedVehiclesScale: 0` beside the moving-traffic setting, and
+`tests/test_world_cvars.py` requires both. Flown on the committed scenario: **seed 1 2/2 (188.4 s),
+seed 2 2/2 (184.7 s), seed 3 2/2 (183.5 s)**, the first fully green CitySample gate since
+2026-09-01. Report `out/reports/2026-12-22-sim63-empty-streets-gate.html`; worklog
+`2026-12-22-sim63-parked-vehicles-off.md`. Cost: CitySample's streets are empty during scenario
+flights; flying it by hand with `sim_up.sh` keeps both kinds of car.
 
 CitySample gate **seed 2 has failed all three flights today** (SIM-60 A/B lockstep on and off,
 SIM-62 with traffic off), always "timeout in state land" after reaching both waypoints. In the
@@ -4476,10 +4541,12 @@ traffic is switched off for every CitySample scenario: scenarios declare `world_
 as `-ini:Engine:[ConsoleVariables]` overrides before the level loads.
 `MassTraffic.NumTrafficVehiclesScale` is read once, when traffic spawns
 (`Plugins/Traffic/.../MassTrafficVehicleSpawnDataGenerator.cpp:54`), so a console command after
-bring-up would be too late. Parked cars stay. `tests/test_world_cvars.py`.
+bring-up would be too late. Parked cars were kept at first; `SIM-63` switched them off too.
+`tests/test_world_cvars.py`.
 
 **Flown 2026-12-21 (owner-approved, SITL), seeds 1–3 with traffic off:** the argument reached
-Unreal's command line in all three. **Seed 1 2/2** (it had failed both A/B flights to a car at
+Unreal's command line in all three. (Parked cars were kept here; `SIM-63` later switched them off
+too.) **Seed 1 2/2** (it had failed both A/B flights to a car at
 the spawn point), **seed 3 2/2**, **seed 2 failed again at landing**. Seed 2 was **never
 traffic**: the A/B write-up blamed it on traffic wrongly. It is now `SIM-63`.
 
