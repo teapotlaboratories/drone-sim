@@ -90,3 +90,43 @@ def test_evidence_from_a_later_flight_of_the_same_tag_is_rejected(tmp_path, monk
 def test_an_unreadable_bag_does_not_sink_the_batch(tmp_path):
     r = fr.read_bag(str(tmp_path / "not-a-bag"))
     assert r["pts"] == [] and r["error"]
+
+
+def _gate(tmp_path, runs):
+    import json
+    g = tmp_path / "x-gate.json"
+    g.write_text(json.dumps({"scenario": "citysample-gate1", "runs": runs}))
+    return str(g)
+
+
+def test_gate_mode_keeps_the_gates_own_verdict_and_collisions(tmp_path):
+    """The gate already scored each seed, collisions included; the report must not re-score."""
+    g = _gate(tmp_path, [
+        {"seed": 1, "passed": True, "void": False, "reason": "", "collisions": 0, "waypoint_errors_m": [0.2, 0.3]},
+        {"seed": 2, "passed": False, "void": False, "reason": "3 collision(s) with BP_vehTruck", "collisions": 3},
+        {"seed": 3, "passed": False, "void": True, "reason": "stack bring-up failed", "collisions": None},
+        {"seed": 4, "passed": False, "void": False, "reason": "collision state unknown", "collisions": -1},
+    ])
+    e = {x[0]: x for x in fr.gate_entries(g)}
+    assert [e[f"seed {i}"][3] for i in (1, 2, 3, 4)] == ["PASS", "FAIL", "VOID", "FAIL"]
+    assert e["seed 2"][4] == "3 collision(s) with BP_vehTruck" and e["seed 2"][8] == "3"
+    assert e["seed 3"][8] == "not measured" and "unknown" in e["seed 4"][8]
+
+
+def test_gate_mode_rejects_evidence_written_after_the_gate(tmp_path, monkeypatch):
+    import os, time
+    monkeypatch.setattr(fr, "REPO", str(tmp_path))
+    bag = tmp_path / "out" / "citysample-gate1-seed1"; bag.mkdir(parents=True)
+    (bag / "metadata.yaml").write_text("x")
+    g = _gate(tmp_path, [{"seed": 1, "passed": True, "void": False, "reason": "",
+                          "mcap": "out/citysample-gate1-seed1", "collisions": 0}])
+    later = time.time() + 3600
+    os.utime(bag / "metadata.yaml", (later, later))
+    (entry,) = fr.gate_entries(g)
+    assert entry[5] is None and any("later flight" in n for n in entry[7])
+
+
+def test_px4_warnings_read_a_log_file_directly(tmp_path):
+    log = tmp_path / "citysample-gate1-seed4-px4.log"
+    log.write_text("x WARN  [ekf2] no origin\n")
+    assert dict(fr.px4_warnings(str(log))) == {"no origin": 1}

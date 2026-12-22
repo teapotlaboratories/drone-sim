@@ -335,6 +335,66 @@ teardown() {
 #   * `pgrep -x Xvfb` cannot say WHOSE. QGC runs its own on :99 and the operator may run theirs,
 #     so matching by name alone risks reporting a failure we did not cause -- or killing someone
 #     else's process while "cleaning up".
+find_runners() {  # sets RUNNERS (pids) and RUNNER_CMDS -- see verify_down. Testable on its own.
+  local mypgid=""
+  mypgid=$(awk '{ sub(/^.*\) /, ""); print $3 }' "/proc/$$/stat" 2>/dev/null) || mypgid=""
+  local anc="" a=$$ cmd pid pgid
+  while [ "$a" -gt 1 ] 2>/dev/null; do
+    anc="$anc $a"
+    a=$(awk '{print $4}' "/proc/$a/stat" 2>/dev/null) || break
+    [ -n "$a" ] || break
+  done
+  RUNNERS=""; RUNNER_CMDS=""
+  for pid in $(ls /proc 2>/dev/null | grep -E '^[0-9]+$'); do
+    case " $anc " in *" $pid "*) continue ;; esac
+    if [ -n "$mypgid" ]; then
+      pgid=$(awk '{ sub(/^.*\) /, ""); print $3 }' "/proc/$pid/stat" 2>/dev/null) || pgid=""
+      [ "$pgid" = "$mypgid" ] && continue
+    fi
+    # PIDs vanish between listing /proc and reading it; the redirect error is bash's own, so
+    # suppressing it needs the group, not a 2>/dev/null on tr.
+    { cmd=$(tr '\0' ' ' < "/proc/$pid/cmdline"); } 2>/dev/null || continue
+    # THE PROCESS MUST BE RUNNING IT, NOT MENTIONING IT.            (review, PR 60, 2nd pass)
+    #
+    # A bare substring match flagged `tail -f scripts/sim_up.sh` and `vim scripts/sim_up.sh` --
+    # demonstrated -- so an operator with the file open in another pane could never get a passing
+    # teardown, and the post-flight verification the rules mandate would fail for a reason
+    # unrelated to the stack. Requiring the EXE to be a shell or python is the same "a name is
+    # not ownership" test this function already applies to Xvfb: tail's exe is tail, vim's is vim.
+    local exe=""
+    exe=$(basename "$(readlink -f "/proc/$pid/exe" 2>/dev/null)" 2>/dev/null) || exe=""
+    # python3.12, not python3: /proc/<pid>/exe resolves the symlink, so the old `python3|python`
+    # never matched and a running run_gate.py / run_scenario.py was INVISIBLE to this check.
+    # Found by the 2026-12-22 harness stress test.
+    case "$exe" in
+      bash|sh|dash|python|python3|python3.*) ;;
+      *) continue ;;
+    esac
+    # THE SCRIPT IT RUNS, not any mention of it.                            (SIM-64, 2026-12-22)
+    #
+    # A shell whose -c STRING merely names sim_up.sh is not running it: reproduced, the agent's
+    # own tool shell (`bash -c "... carb run ... sim_up.sh --down ..."`) is not an ancestor when
+    # carb runs the job outside its process tree, so it was flagged and every scripted teardown
+    # reported "TEARDOWN INCOMPLETE". Match the first non-option argument -- the script the
+    # interpreter executes. A shell started with -c is skipped: if it really launched a
+    # bring-up, that bring-up is its own process and is caught by its own argv.
+    local script="" arg
+    while IFS= read -r -d '' arg; do
+      [ -z "$script" ] || break
+      case "$arg" in
+        "$(readlink -f "/proc/$pid/exe" 2>/dev/null)"|*/bash|*/sh|*/dash|*/python|*/python3|*/python3.*|bash|sh|dash|python|python3|python3.*) ;;
+        -c) script="-c" ;;
+        -*) ;;
+        *) script="$arg" ;;
+      esac
+    done < "/proc/$pid/cmdline" 2>/dev/null
+    case "$(basename -- "$script" 2>/dev/null)" in
+      sim_up.sh|run_scenario.py|run_gate.py) RUNNERS="$RUNNERS $pid"; RUNNER_CMDS="$RUNNER_CMDS
+      $pid: $(printf '%s' "$cmd" | cut -c1-140)" ;;
+    esac
+  done
+}
+
 verify_down() {
   local bad=0 n out proc ours=""
   log "verifying teardown"
@@ -441,45 +501,14 @@ verify_down() {
   # shell alongside us whose cmdline contains "sim_up.sh" and whose exe is bash -- and it is not
   # an ancestor, so the ancestor walk alone let it flag itself. Measured: piping --down through
   # grep reported a detached bring-up and exited 1.
-  local mypgid=""
-  mypgid=$(awk '{ sub(/^.*\) /, ""); print $3 }' "/proc/$$/stat" 2>/dev/null) || mypgid=""
-  local anc="" a=$$ cmd pid pgid
-  while [ "$a" -gt 1 ] 2>/dev/null; do
-    anc="$anc $a"
-    a=$(awk '{print $4}' "/proc/$a/stat" 2>/dev/null) || break
-    [ -n "$a" ] || break
-  done
-  out=""
-  for pid in $(ls /proc 2>/dev/null | grep -E '^[0-9]+$'); do
-    case " $anc " in *" $pid "*) continue ;; esac
-    if [ -n "$mypgid" ]; then
-      pgid=$(awk '{ sub(/^.*\) /, ""); print $3 }' "/proc/$pid/stat" 2>/dev/null) || pgid=""
-      [ "$pgid" = "$mypgid" ] && continue
-    fi
-    # PIDs vanish between listing /proc and reading it; the redirect error is bash's own, so
-    # suppressing it needs the group, not a 2>/dev/null on tr.
-    { cmd=$(tr '\0' ' ' < "/proc/$pid/cmdline"); } 2>/dev/null || continue
-    # THE PROCESS MUST BE RUNNING IT, NOT MENTIONING IT.            (review, PR 60, 2nd pass)
-    #
-    # A bare substring match flagged `tail -f scripts/sim_up.sh` and `vim scripts/sim_up.sh` --
-    # demonstrated -- so an operator with the file open in another pane could never get a passing
-    # teardown, and the post-flight verification the rules mandate would fail for a reason
-    # unrelated to the stack. Requiring the EXE to be a shell or python is the same "a name is
-    # not ownership" test this function already applies to Xvfb: tail's exe is tail, vim's is vim.
-    local exe=""
-    exe=$(basename "$(readlink -f "/proc/$pid/exe" 2>/dev/null)" 2>/dev/null) || exe=""
-    case "$exe" in
-      bash|sh|dash|python3|python) ;;
-      *) continue ;;
-    esac
-    case "$cmd" in
-      *sim_up.sh*|*run_scenario.py*|*run_gate.py*) out="$out $pid" ;;
-    esac
-  done
+  find_runners; out="$RUNNERS"; local outcmd="$RUNNER_CMDS"
   if [ -z "$out" ]; then
     printf '  %-32s %s\n' "detached bring-up / runner" "none"
   else
     printf '  %-32s %s\n' "detached bring-up / runner" "STILL RUNNING:$out"
+    # NAME what matched. A bare PID made three days of false "TEARDOWN INCOMPLETE" reports
+    # impossible to explain after the fact (SIM-64).
+    printf '    %s\n' "matched:$outcmd"
     printf '    %s\n' "a bring-up in flight will RE-CREATE the stack seconds from now"
     bad=1
   fi

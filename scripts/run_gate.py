@@ -257,6 +257,38 @@ def _drops_total(runs) -> int:
 MAX_CONSECUTIVE_BRINGUP_FAILURES = 3
 
 
+def keep_evidence(outdir: Path, name: str, seed: int, *, flown: bool) -> dict:
+    """Copy one seed's evidence into the gate's own directory, and return where it went.
+                                                                    (harness stress test, 2026-12-22)
+    A gate used to record only out/<scenario>-seed<N> and the chase path, which the NEXT flight
+    of that seed overwrites: re-reporting a September gate found all six files replaced. And a
+    seed whose bring-up failed kept nothing at all, so the stress test's seed 4 ("no finite EKF
+    origin") could not be diagnosed. Copies are best-effort: a missing file is recorded as
+    missing, never raised, because evidence-keeping must not change a seed's verdict.
+    """
+    import shutil
+    ev = outdir / "evidence"
+    ev.mkdir(parents=True, exist_ok=True)
+    tag = f"{name}-seed{seed}"
+    kept = {}
+    if flown:
+        bag, video = rs.REPO / "out" / tag, rs.REPO / "out" / f"{tag}-chase.mp4"
+        if (bag / "metadata.yaml").exists():
+            shutil.copytree(bag, ev / tag, dirs_exist_ok=True)
+            kept["mcap"] = str(ev / tag)
+        if video.exists():
+            shutil.copy2(video, ev / f"{tag}-chase.mp4")
+            kept["chase_video"] = str(ev / f"{tag}-chase.mp4")
+    # The containers' own logs, flown or not: for a failed bring-up they are the ONLY evidence.
+    for cname, key in (("sim-px4", "px4_log"), ("sim-unreal", "unreal_log")):
+        r = subprocess.run(["docker", "logs", "-t", cname], capture_output=True, text=True, timeout=120)
+        if r.returncode == 0:
+            path = ev / f"{tag}-{cname.split('-', 1)[1]}.log"
+            path.write_text((r.stdout or "") + (r.stderr or ""))
+            kept[key] = str(path)
+    return kept
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="The simulator's success-rate flight gate.")
     ap.add_argument("scenario", type=Path)
@@ -499,14 +531,19 @@ def main() -> int:
                 ok, why = False, void_reason
             else:
                 ok, why = check_run(result, scenario, ncol, cdetail)
+        # Evidence into the gate's own directory, flown or not (keep_evidence).
+        _kept = keep_evidence(Path(a.outdir), name, seed,
+                              flown=(result.get("outcome") != "void"))
         runs.append({
             "seed": seed, "passed": ok, "reason": why,
+            "px4_log": _kept.get("px4_log"),
+            "unreal_log": _kept.get("unreal_log"),
             "collisions": ncol if not void_reason else None,
             "video_written": result.get("video_written"),
             # SIM-29: --no-distinct exists specifically for this path, so the mp4s are produced
             # by a gate run -- and were then unreferenced by the only report anyone reads for
             # one. An artifact nobody can find is not evidence.               (review, PR 50)
-            "chase_video": result.get("chase_video"),
+            "chase_video": _kept.get("chase_video") or result.get("chase_video"),
             # CARRY THE SENSOR EVIDENCE INTO THE REPORT.
             #
             # These are attached by run_flight to the dict it RETURNS. The per-seed <tag>.json is
@@ -529,7 +566,7 @@ def main() -> int:
             "worst_error_m": _worst(result.get("waypoint_errors_m")),
             "spawn_pose_applied": not a.reuse,
             "variant": variant,
-            "mcap": f"out/{name}-seed{seed}",
+            "mcap": _kept.get("mcap") or f"out/{name}-seed{seed}",
             # GPU-LiDAR scans lost to an empty readback during this run (SIM-24). Recorded, and
             # deliberately NOT scored -- see the note where the totals are printed below.
             "lidar_readback_drops": result.get("lidar_readback_drops"),
