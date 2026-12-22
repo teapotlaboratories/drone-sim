@@ -59,6 +59,10 @@ If you supply a `.uproject`, supply a scenario for it. Copy `square-10m.yaml` an
   pedestrians in a city.
 - **`spawn:` and `origin_geopoint:`** — where the vehicle starts and where the world sits on Earth.
 - **`tolerances.state_timeout_s`** — a bigger world streams for longer.
+- **`world_cvars:`** — Unreal console variables the world reads at level load, passed to
+  `sim_up.sh --cvar` at bring-up (so not under `--no-restart`). Every CitySample scenario sets
+  `MassTraffic.NumTrafficVehiclesScale: 0`: its moving traffic does not see the aircraft, and
+  in the SIM-60 A/B a car drove into it at seed 1's spawn point (`SIM-62`).
 
 ## What a seed actually controls — read this before quoting a success rate
 

@@ -198,6 +198,10 @@ usage: sim_up.sh [--world PATH.uproject] [--settings PATH.json]
   --display             run the renderer on an Xvfb screen instead of -RenderOffScreen, so
                         AirSim's chase camera can be recorded with scripts/record_chase.sh.
                         Off by default: headless is the gate's path. (SIM-29)
+  --cvar NAME=VALUE     set an Unreal console variable at START-UP (repeatable), before the
+                        level loads -- for world settings read once at spawn time, which a
+                        console command sent after bring-up is too late for. Passed as
+                        -ini:Engine:[ConsoleVariables]:NAME=VALUE.               (SIM-62)
 
 Environment equivalents: SPAWN, SPAWN_VEHICLE, WORLD, SETTINGS_FILE, SPAWN_ALLOW_BELOW, ORIGIN,
 DISPLAY_MODE, DISPLAY_NUM, DISPLAY_GEOM, STREAM_PAUSE_MAX_S, STREAM_PROBE_EVERY_S,
@@ -205,6 +209,7 @@ LIVE_TIMEOUT_S.
 EOF
 }
 
+CVARS=()
 while [ $# -gt 0 ]; do
   case "$1" in
     --settings)           SETTINGS_FILE="${2:-}"; shift 2 ;;
@@ -219,10 +224,23 @@ while [ $# -gt 0 ]; do
     --origin)             ORIGIN="${2:-}";        shift 2 ;;
     --origin=*)           ORIGIN="${1#*=}";       shift ;;
     --display)            DISPLAY_MODE=1;         shift ;;
+    --cvar)               CVARS+=("${2:-}");      shift 2 ;;
+    --cvar=*)             CVARS+=("${1#*=}");     shift ;;
     --down)               DOWN=1;                 shift ;;
     -h|--help)            usage; exit 0 ;;
     *)                    usage >&2; die "unknown argument: $1" ;;
   esac
+done
+
+# --cvar VALUES ARE PASTED INTO A bash -lc STRING that runs in the renderer container, so they
+# are whitelisted, not quoted: a name of dotted identifiers, a value of plain characters. A space,
+# quote, `;` or `$` would otherwise become shell syntax in another container.     (SIM-62)
+UE_CVAR_ARGS=""
+for cv in "${CVARS[@]}"; do
+  [[ "$cv" =~ ^[A-Za-z_][A-Za-z0-9_.]*=[A-Za-z0-9_.+-]+$ ]] \
+    || die "--cvar must be NAME=VALUE with NAME made of letters, digits, '_' and '.', and VALUE of letters, digits, '_', '.', '+', '-': got '$cv'"
+  # Single-quoted inside the launch string: `[ConsoleVariables]` is a glob bracket expression.
+  UE_CVAR_ARGS+=" '-ini:Engine:[ConsoleVariables]:$cv'"
 done
 
 # The settings file the simulator is actually given. Rewritten only when a spawn is requested,
@@ -628,13 +646,14 @@ start_sim() {
       export DISPLAY=:$DISPLAY_NUM
       /home/ue4/UnrealEngine/Engine/Binaries/Linux/UnrealEditor \
         $uproject -game -nosound -windowed -ResX=${DISPLAY_GEOM%x*} -ResY=${DISPLAY_GEOM#*x} \
-        -unattended -stdout -settings=/settings.json"
+        -unattended -stdout -settings=/settings.json$UE_CVAR_ARGS"
     log "display mode: Xvfb :$DISPLAY_NUM at $DISPLAY_GEOM -- record with scripts/record_chase.sh"
   else
     launch="/home/ue4/UnrealEngine/Engine/Binaries/Linux/UnrealEditor \
       $uproject -game -RenderOffScreen -nosound \
-      -unattended -stdout -settings=/settings.json"
+      -unattended -stdout -settings=/settings.json$UE_CVAR_ARGS"
   fi
+  [ -n "$UE_CVAR_ARGS" ] && log "console variables at start-up:$UE_CVAR_ARGS"
 
   docker run -d --name "$SIM" \
     "${netargs[@]}" \
