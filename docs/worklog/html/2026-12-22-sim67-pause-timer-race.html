@@ -169,7 +169,7 @@ footer{margin-top:70px;border-top:3px solid var(--ink);padding-top:16px;font-fam
 </div>
 <div class="wrap">
 <header class="mast">
-  <span class="eyebrow">Worklog &middot; 2026-12-22 &middot; SITL &middot; no flight</span>
+  <span class="eyebrow">Worklog &middot; 2026-12-22 &middot; SITL &middot; one flight</span>
   <h1>Lockstep<br>back on</h1>
   <p class="sub">Two separate AirSim bugs could freeze a bring-up for good. Both are patched, 40 of 40 bring-ups then came up clean, and lockstep is the shipped setting again.</p>
   <div class="mastmeta"><span>Both patches <b>40 of 40</b></span><span>First patch only <b>14 of 15</b></span><span>Teardowns <b>55 clean</b></span></div>
@@ -178,7 +178,8 @@ footer{margin-top:70px;border-top:3px solid var(--ink);padding-top:16px;font-fam
 <div class="callout"><span class="lbl">TL;DR</span><ul>
 <li>AirSim had two bugs that could freeze the simulator at start-up. Both are patched.</li>
 <li>With both patches, 40 of 40 bring-ups came up, so lockstep is on again.</li>
-<li><strong>Nothing has flown yet</strong> on the rebuilt simulator.</li>
+<li>One flight on the rebuilt simulator passed: take-off, both waypoints, landing.</li>
+<li><strong>Not verified:</strong> how often it succeeds over many flights, and the forced-abort test.</li>
 </ul></div>
 
 <h2 id="result">Result</h2>
@@ -220,8 +221,18 @@ footer{margin-top:70px;border-top:3px solid var(--ink);padding-top:16px;font-fam
 <li><strong>SIM-68: the probe is the proof, not the soak.</strong> If 1 in 15 is the true rate, 40 clean bring-ups happen by luck about 6% of the time.</li>
 <li><strong>SIM-67:</strong> none of the 54 bring-ups that reached lockstep froze. At the proven rate of 1 in 12, luck gives that about 1% of the time.</li>
 <li><strong>Correction:</strong> the stress test put both of its failed bring-ups down to SIM-67. Only one has logs that prove it.</li>
-<li><strong>Not flown</strong> with the rebuilt plugin.</li>
+<li><strong>Flown once</strong> with the rebuilt plugin. That shows it can fly, not how often it succeeds.</li>
 </ul>
+<h3>Verification flight, 2026-12-23</h3>
+<p>One CitySample flight, owner-approved, seed 3, shipped settings (lockstep on), chase camera on: <strong>PASS</strong>.</p>
+<div class="tw"><table><thead><tr><th>Measure</th><th>Result</th></tr></thead><tbody>
+<tr><td>Waypoints</td><td>2 of 2, 0.762 m and 0.846 m off (limit 1 m)</td></tr>
+<tr><td>End</td><td>landed and disarmed; 185.7 s wall time with bring-up</td></tr>
+<tr><td>Before arming</td><td>7 <code>poll timeout</code>s, 4 lockstep resets</td></tr>
+<tr><td>After arming</td><td>none of either</td></tr>
+<tr><td>Collisions</td><td>not measured (only <code>run_gate.py</code> records them)</td></tr>
+</tbody></table></div>
+<p>Report: <code>out/reports/2026-12-23-lockstep-fix-flight.html</code>. To repeat it: <code>DRONE_SIM_WORLDS=$PWD/assets SIM_CHASE_VIDEO=1 python3 scripts/run_scenario.py scenarios/citysample-gate1.yaml --seed 3</code>, then <code>./scripts/sim_up.sh --down</code>.</p>
 <h3>Review: was PX4 even running?</h3>
 <p>Batches 1 and 2 scored OK on &ldquo;no recent timeout&rdquo;, which a dead PX4 also satisfies. Now OK needs a fresh PX4 message over ROS&nbsp;2. Batch 3 ran that check, then two injected faults:</p>
 <div class="tw"><table><thead><tr><th>Fault</th><th>Wanted</th><th>Got</th></tr></thead><tbody>
@@ -252,7 +263,7 @@ footer{margin-top:70px;border-top:3px solid var(--ink);padding-top:16px;font-fam
 
 <footer>
   <span>Worklog &middot; 2026-12-22 &middot; lockstep back on</span>
-  <span>SITL &middot; no flight &middot; torn down after every bring-up</span>
+  <span>SITL &middot; one flight &middot; torn down after every run</span>
   <span><a href="index.html">Index</a></span>
 </footer>
 </div>

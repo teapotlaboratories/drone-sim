@@ -4437,8 +4437,8 @@ takeoff case has a different root (the two failures are 2 of 7, so the rate is l
 
 **Status:** ✅ **FIXED 2026-12-22**, `patches/cosys-airsim/0012-pause-timer-race.patch`; `LockStep: true`
 is the default again. Found by the harness stress test. With the patch, none of the 54 CitySample
-bring-ups that reached lockstep froze; one more failed earlier, from `SIM-68`. No flight yet on the
-rebuilt plugin. Worklog `docs/worklog/2026-12-22-sim67-pause-timer-race.md`. **Still to do:** report it
+bring-ups that reached lockstep froze; one more failed earlier, from `SIM-68`. One flight on the
+rebuilt plugin passed (seed 3, 2026-12-23). Worklog `docs/worklog/2026-12-22-sim67-pause-timer-race.md`. **Still to do:** report it
 upstream (ask the owner first).
 
 **Symptom.** A bring-up dies with `no finite EKF origin appeared -- /fmu/out silent`. Proven once in

@@ -587,10 +587,10 @@ def main():
     if unknown:
         ap.error(f"--notes: unknown key(s) {', '.join(unknown)}; the shape is {{summary, runs: {{label: why}}}}")
     # Every report opens with a TL;DR (owner, 2026-12-22), so one without it is not written.
-    tldr = notes.get("summary") or []
-    tldr = [p for p in ([tldr] if isinstance(tldr, str) else tldr) if p.strip()]
-    if not tldr:
-        ap.error('--notes: "summary" is required: it is the TL;DR at the top of the page')
+    tldr = notes.get("summary")
+    tldr = [tldr] if isinstance(tldr, str) else tldr
+    if not isinstance(tldr, list) or not tldr or not all(isinstance(p, str) and p.strip() for p in tldr):
+        ap.error('--notes: "summary" is required, a string or a list of points: it is the TL;DR at the top of the page')
     run_notes = notes.get("runs", {})
 
     if not a.runs and not a.gate and not a.soak:
