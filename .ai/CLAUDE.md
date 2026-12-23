@@ -81,6 +81,10 @@ Most important rules:
   "varied conditions"; `run_gate.py`'s **VOID ≠ FAIL** scoring is load-bearing. If you
   can't verify, document why. See
   [AGENTS.md → Verifying changes](AGENTS.md#verifying-changes).
+- **Every work and every test ends in an HTML page that opens with a TL;DR** *(added 2026-12-22)* —
+  worklog renders and test reports alike: two to five plain points before the first section, including
+  what is not verified. A test without its HTML report is not finished. See
+  [AGENTS.md → Every HTML page opens with a TL;DR](AGENTS.md#every-html-page-opens-with-a-tldr).
 - **Every simulator test gets an HTML report** *(added 2026-12-21)* — flights, gates,
   sorties, verification flights, bring-up probes: `./scripts/flight_report.sh` with
   `--notes`, so each run carries a **highlighted PASS / FAIL / VOID** and **why**, plus a
