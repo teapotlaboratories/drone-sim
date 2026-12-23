@@ -3,7 +3,7 @@
 # ffmpeg. The repo is mounted at its own path, so run directories and --out read the same inside.
 # Light work (one bag read, a few ffmpeg seeks): no carbonite turn needed.
 #   ./scripts/flight_report.sh --title T --purpose P --notes n.json --out out/reports/x.html LABEL=DIR ...
-#   ./scripts/flight_report.sh --title T --purpose P --out out/reports/x.html --gate out/G/X-gate.json
+#   ./scripts/flight_report.sh --title T --purpose P --notes n.json --out out/reports/x.html --gate out/G/X-gate.json
 set -euo pipefail
 REPO=$(cd "$(dirname "$0")/.." && pwd)
 # out/ is usually a symlink to the archive drive (bench.md): mount where it really points, too.

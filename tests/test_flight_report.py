@@ -196,6 +196,7 @@ def test_compare_is_scored_by_its_log_and_needs_timestamps(tmp_path):
 
 
 @pytest.mark.parametrize("notes, ok", [('{"runs": {}}', False), ('{"summary": []}', False), ('{"summary": " "}', False),
+                                       ('{"summary": {"a": "b"}}', False), ('{"summary": [1]}', False),
                                        ('{"summary": "it works"}', True), ('{"summary": ["it works", "not flown"]}', True)])
 def test_a_report_without_a_tldr_is_refused(tmp_path, monkeypatch, notes, ok):
     (tmp_path / "soak.tsv").write_text("n\tresult\tup_s\tlockstep_resets\tdown_rc\n1\tOK\t80\t0\t0\n")

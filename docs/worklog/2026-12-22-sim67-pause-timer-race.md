@@ -2,7 +2,8 @@
 
 **2026-12-22.** Follows the harness stress test. Owner: *"I do want lock step to be on"*, then
 *"lets do your pick"*: lockstep off for now, patch the race, and turn it back on once repeated
-bring-ups are clean. SITL only, **no flight**. carbonite turns, torn down after every bring-up.
+bring-ups are clean. SITL only: bring-ups, then **one
+flight, 2026-12-23**. carbonite turns, torn down after every run.
 Report: `out/reports/2026-12-22-lockstep-freeze-fix.html`, shared as an artifact and as a file.
 
 ## Result
@@ -49,7 +50,20 @@ upstream's order lost **8 of 1,500** heartbeats; subscribing first lost **0 of 7
   of 1 in 12, luck gives that about 1% of the time.
 - **Correction.** The stress test's worklog and SIM-67 put both of its failed bring-ups down to SIM-67.
   Only the fault case has logs that prove it. Gate seed 4 kept none and could have been either bug.
-- **Not flown** with the rebuilt plugin. The earlier lockstep flights (SIM-60) used the unpatched one.
+- **Flown once** with the rebuilt plugin, see below. That shows it can fly, not how often it succeeds.
+
+## Verification flight, 2026-12-23
+
+One CitySample flight, owner-approved, seed 3, shipped settings (lockstep on), chase camera on:
+**PASS**. 2/2 waypoints, 0.762 m and 0.846 m off against a 1 m accept radius, landed and disarmed,
+185.7 s wall time with bring-up. 7 `poll timeout`s and 4 lockstep resets before arming, **none after**.
+Not measured: collisions (only `run_gate.py` records them).
+Report: `out/reports/2026-12-23-lockstep-fix-flight.html`. To repeat it:
+
+```
+DRONE_SIM_WORLDS=$PWD/assets SIM_CHASE_VIDEO=1 python3 scripts/run_scenario.py scenarios/citysample-gate1.yaml --seed 3
+./scripts/sim_up.sh --down
+```
 
 ## Review of PR 74: was PX4 even running?
 
@@ -102,7 +116,8 @@ Also from the review:
 - `flight_report.sh --soak DIR` (repeatable) and `--compare LABEL=PX4_LOG`.
 
 Evidence: `out/sim67-20261222/` (`batch-1-first-patch/`, `batch-2-both-patches/`,
-`batch-3-stricter-check/`, `fault-px4-killed/`, `fault-unreal-paused/`, build logs).
+`batch-3-stricter-check/`, `fault-px4-killed/`, `fault-unreal-paused/`,
+`flight-seed3/`, build logs).
 
 ## Open
 
