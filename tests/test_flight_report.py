@@ -193,3 +193,21 @@ def test_compare_is_scored_by_its_log_and_needs_timestamps(tmp_path):
     assert 'class="st-bad"' not in html
     with pytest.raises(SystemExit, match="no timestamped lines"):
         fr.poll_timeout_times(str(bare))
+
+
+@pytest.mark.parametrize("notes, ok", [('{"runs": {}}', False), ('{"summary": []}', False), ('{"summary": " "}', False),
+                                       ('{"summary": "it works"}', True), ('{"summary": ["it works", "not flown"]}', True)])
+def test_a_report_without_a_tldr_is_refused(tmp_path, monkeypatch, notes, ok):
+    (tmp_path / "soak.tsv").write_text("n\tresult\tup_s\tlockstep_resets\tdown_rc\n1\tOK\t80\t0\t0\n")
+    (tmp_path / "001-px4.log").write_text("2026-12-22T09:32:01.1Z ready\n")
+    (tmp_path / "n.json").write_text(notes)
+    out = tmp_path / "r.html"
+    monkeypatch.setattr("sys.argv", ["x", "--title", "t", "--purpose", "p", "--out", str(out),
+                                     "--notes", str(tmp_path / "n.json"), "--soak", str(tmp_path)])
+    if ok:
+        fr.main()
+        assert "<b>TL;DR</b>" in out.read_text() and "it works" in out.read_text()
+    else:
+        with pytest.raises(SystemExit):
+            fr.main()
+        assert not out.exists()

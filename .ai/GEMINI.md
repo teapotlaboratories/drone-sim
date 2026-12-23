@@ -59,6 +59,8 @@ against UE5.8 with the engine image pinned by digest. Lock every version in
 
 ## Verify by running it, end to end
 
+**Every work and every test ends in an HTML page that opens with a TL;DR** (added 2026-12-22): two to five plain points before the first section, including what is not verified. A test without its HTML report is not finished. See AGENTS.md → Every HTML page opens with a TL;DR.
+
 **Every simulator test gets an HTML report** (added 2026-12-21): flights, gates, sorties, verification flights, bring-up probes. Generate it with `./scripts/flight_report.sh --notes …`: a highlighted PASS / FAIL / VOID per run, WHY in your own words (not just the runner's reason), a diagram, PX4's altitude trace and chase frames. Look at the rendered page before quoting it, then share the report itself in the conversation every time (artifact or HTML file, never only a path). See AGENTS.md → Every simulator test gets an HTML report.
 
 A green `colcon build` or a node that behaves correctly in isolation is not a working

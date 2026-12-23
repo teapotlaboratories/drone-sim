@@ -463,6 +463,21 @@ a known-good launch/scenario config and pinned versions rather than leaving a
 half-broken setup, so the next session starts from a clean baseline. Note in the
 worklog what's currently pinned and what's running.
 
+## Every HTML page opens with a TL;DR
+
+*Added 2026-12-22, by the owner: "every work, every test, let's have a TLDR in the HTML. And HTML
+report, every test is a must."*
+
+- **Every piece of work and every test ends in an HTML page.** Non-trivial work: the
+  [worklog render](#worklog-html-renders). A simulator test: the
+  [test report](#every-simulator-test-gets-an-html-report). A test without its report is not finished.
+- **The page opens with a block labelled `TL;DR`**, before the first section: two to five short points
+  in plain words. Say what happened, why, and what is **not** verified or still needs a decision. A
+  reader who stops there must not be misled, so a failure or a gap goes in it, never only further down.
+- **Enforced:** `flight_report.sh` writes no report without `summary` in `--notes`, and
+  `tests/test_worklog_tldr.py` fails on a new worklog without a render or a TL;DR. Worklogs already on
+  `main` stay frozen.
+
 ## Every simulator test gets an HTML report
 
 *Added 2026-12-21, by the owner: "every test, create a html report with visual, diagram, and
@@ -488,14 +503,14 @@ flight of that seed.
 **What the page carries, per run:** a **highlighted verdict** (PASS green, FAIL red, VOID amber)
 and the reason **why**; tiles (waypoints, wall time, pose split, seed, final PX4 height,
 `world_cvars`); a diagram of the mission states, coloured to where the run ended; PX4's estimated
-height over time; six chase-video frames at 960 px; and PX4's warnings. A conclusion sits on top.
+height over time; six chase-video frames at 960 px; and PX4's warnings. The TL;DR sits on top.
 **Every frame is clickable:** it opens full screen with left/right buttons (and arrow keys) that
 step through every frame on the page, zoom by wheel, double-click or +/− up to 8×, drag to pan
 while zoomed, `0` to fit, Esc to close. Zooming in is how you check a detail the thumbnail
 hides, such as what the aircraft is resting on.
 
 **The "why" is yours, and it is required.** `--notes` is JSON,
-`{"summary": "…", "runs": {"<label>": "why …"}}`. The runner's failure reason says *what* ended
+`{"summary": ["TL;DR point", "…"], "runs": {"<label>": "why …"}}`. The runner's failure reason says *what* ended
 the run ("timeout in state land"), not *why*, and a report that only repeats it does not meet
 this rule. Ground each note in what the page shows. Seed 2 on 2026-12-21 is why this matters:
 its video was read as "traffic", and only its altitude trace showed what was actually wrong.
@@ -685,6 +700,8 @@ edit one that is still in flight — author/update its HTML in the same change a
 add/refresh its card in `docs/worklog/html/index.html`. The existing renders and the
 reference docs in `docs/history/reference/*.html` are the house style to match.
 
+- **Open with a TL;DR**, before the first section. See
+  [Every HTML page opens with a TL;DR](#every-html-page-opens-with-a-tldr).
 - **Hand-author it — do NOT run a Markdown→HTML converter.** Read the worklog and write
   the HTML directly. The goal is a thoughtfully laid-out, *visual* page, not a mechanical
   transform. (Scripting is fine for verification or metadata extraction — just not for

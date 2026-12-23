@@ -59,6 +59,9 @@ in [`.ai/AGENTS.md`](.ai/AGENTS.md).
    wrong in a way only the video caught. If a run cannot record it, say so — do not omit it. A seed sets the
    **spawn pose only**, so a gate run is not "varied conditions"; `run_gate.py`'s **VOID ≠
    FAIL** scoring is load-bearing. If you can't verify, say so and name the blocker.
+   **Every work and every test ends in an HTML page that opens with a TL;DR** *(added 2026-12-22)*:
+   two to five plain points on top, including what is not verified. A test without its HTML report is
+   not finished.
    **Every simulator test gets an HTML report** *(added 2026-12-21)* — every flight, gate,
    sortie, verification flight and bring-up probe, generated with `./scripts/flight_report.sh`:
    a **highlighted PASS / FAIL / VOID per run** and **why** it passed or failed, in your own

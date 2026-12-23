@@ -7,7 +7,7 @@ run, WHY it got that verdict, a diagram of where in the mission it ended, PX4's 
 time, and frames from the chase video. Images are embedded, so the file stands alone.
 
 The MECHANICAL part is here and is the same every time. The EXPLANATION is the tester's: pass
---notes with a JSON file, {"summary": "...", "runs": {"<run label>": "why ..."}}. A run without
+--notes with a JSON file, {"summary": ["TL;DR point", ...], "runs": {"<run label>": "why ..."}}. A run without
 a note still gets the runner's own failure reason -- but that says what timed out, not why,
 which is the part a reader needs. The rule requires the note.
 
@@ -293,6 +293,7 @@ padding:14px 18px;margin:22px 0;border-radius:3px}
 .run.PASS{border-left-color:var(--ok)}.run.FAIL{border-left-color:var(--bad)}.run.VOID{border-left-color:var(--void)}
 .why{padding:10px 14px;margin:10px 0;border-radius:3px;font-size:15px}
 .why.PASS{background:var(--okbg)}.why.FAIL{background:var(--badbg)}.why.VOID{background:var(--voidbg)}
+.why ul{margin:4px 0 0;padding-left:20px}.why li{margin:3px 0}
 .why b{display:block;font:700 12px "IBM Plex Mono",monospace;letter-spacing:.05em;margin-bottom:2px}
 .tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin:10px 0}
 .tile{border:1px solid var(--line);padding:8px 10px;border-radius:3px}
@@ -576,15 +577,20 @@ def main():
     # report is shared as an artifact, where the title is its name in a gallery of many.
     ap.add_argument("--title", required=True)
     ap.add_argument("--purpose", required=True, help="what this test was for, one or two sentences")
-    ap.add_argument("--notes", help="JSON: {summary, runs: {label: why}}")
+    ap.add_argument("--notes", required=True, help="JSON: {summary: the TL;DR, a string or a list of points; runs: {label: why}}")
     ap.add_argument("--out", required=True)
     a = ap.parse_args()
     if a.compare and not a.soak:
         ap.error("--compare needs --soak")
-    notes = json.load(open(a.notes)) if a.notes else {}
+    notes = json.load(open(a.notes))
     unknown = sorted(set(notes) - {"summary", "runs"})
     if unknown:
         ap.error(f"--notes: unknown key(s) {', '.join(unknown)}; the shape is {{summary, runs: {{label: why}}}}")
+    # Every report opens with a TL;DR (owner, 2026-12-22), so one without it is not written.
+    tldr = notes.get("summary") or []
+    tldr = [p for p in ([tldr] if isinstance(tldr, str) else tldr) if p.strip()]
+    if not tldr:
+        ap.error('--notes: "summary" is required: it is the TL;DR at the top of the page')
     run_notes = notes.get("runs", {})
 
     if not a.runs and not a.gate and not a.soak:
@@ -653,7 +659,7 @@ def main():
     used = {e[0] for e in entries} | {os.path.basename(os.path.abspath(d)) for d in a.soak}
     for label in sorted(set(run_notes) - used):
         print(f"flight_report: WARNING: the note for '{label}' matches no run and is not shown", file=sys.stderr)
-    summary = notes.get("summary", "")
+    summary = esc(tldr[0]) if len(tldr) == 1 else "<ul>" + "".join(f"<li>{esc(p)}</li>" for p in tldr) + "</ul>"
     table = ("" if not rows else '<div class="tw"><table><thead><tr><th>Run</th><th>Verdict</th><th>Waypoints</th>'
              f"<th>Wall</th><th>Gate's reason</th></tr></thead><tbody>{''.join(rows)}</tbody></table></div>")
     page = f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
@@ -662,7 +668,7 @@ def main():
 <style>{CSS}</style></head><body><div class="wrap">
 <span class="eyebrow">Test report &middot; {dt.datetime.now(dt.timezone.utc):%Y-%m-%d %H:%M} UTC &middot; {esc(tally)}</span>
 <h1>{esc(a.title)}</h1><p>{esc(a.purpose)}</p>
-{f'<div class="why {"FAIL" if "FAIL" in verdicts else "VOID" if "VOID" in verdicts else "PASS"}"><b>CONCLUSION</b>{esc(summary)}</div>' if summary else ''}
+<div class="why {"FAIL" if "FAIL" in verdicts else "VOID" if "VOID" in verdicts else "PASS"}"><b>TL;DR</b>{summary}</div>
 {table}
 {soak}
 {''.join(sections)}
