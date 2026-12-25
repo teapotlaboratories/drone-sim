@@ -104,8 +104,8 @@ footer{margin-top:70px;border-top:3px solid var(--ink);padding-top:16px;font-fam
   <h1>Worklog Index</h1>
   <p class="sub">Each entry is a self-contained record of one non-trivial investigation — findings, measurements, decisions, dead ends, and what is still unverified. Written as the work happens, not reconstructed afterwards.</p>
   <div class="mastmeta">
-    <span>Entries <b>49</b></span>
-    <span>Newest <b>2026-12-22</b></span>
+    <span>Entries <b>50</b></span>
+    <span>Newest <b>2026-12-24</b></span>
   </div>
 </header>
 
@@ -114,8 +114,14 @@ footer{margin-top:70px;border-top:3px solid var(--ink);padding-top:16px;font-fam
 <h2>Worklogs</h2>
 
 <div class="grid g2">
+  <a class="card" href="2026-12-24-forced-abort-test.html">
+    <span class="k">2026-12-24 · harness · newest</span>
+    <h3>Forced abort test</h3>
+    <p>The stress test&rsquo;s last open case: a simulated flight aborted on purpose during its waypoints is scored FAIL with the injected reason. An abort does not land the aircraft.</p>
+    <div class="tags"><span class="pill p-ok">scored correctly</span><span class="pill p-chrome">one flight</span><span class="pill p-warn">abort does not land</span></div>
+  </a>
   <a class="card" href="2026-12-22-sim67-pause-timer-race.html">
-    <span class="k">2026-12-22 · SIM-67, SIM-68 · newest</span>
+    <span class="k">2026-12-22 · SIM-67, SIM-68</span>
     <h3>Lockstep back on</h3>
     <p>Two separate AirSim bugs could freeze a bring-up for good: a race in the pause timer, and PX4&rsquo;s only heartbeat arriving before AirSim listened. Both patched; 40 of 40 bring-ups then came up clean.</p>
     <div class="tags"><span class="pill p-ok">40 of 40</span><span class="pill p-chrome">patches 0012, 0013</span><span class="pill p-ok">flown once</span></div>

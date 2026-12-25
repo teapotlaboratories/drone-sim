@@ -1,0 +1,259 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Worklog — Forced Abort Test</title>
+<style>
+/* ==========================================================================
+   CANONICAL WORKLOG DESIGN SOURCE.
+   Copy this <style> block verbatim into every later worklog render so the set
+   does not drift. To change the design, edit it here first, then re-embed.
+
+   Matches docs/reference/*.html, with one deliberate divergence: NO external
+   font <link>. Worklog renders must be strictly self-contained (no external
+   css/js/fonts/images), so local font stacks replace Oswald / Public Sans /
+   IBM Plex Mono. Everything else — variables, layout, three-theme toggle — is
+   the same design system.
+   ========================================================================== */
+:root{
+  --paper:#E6E7E1; --panel:#EFEFEA; --panel2:#DCDDD5; --ink:#161A18; --ink2:#4A514C;
+  --rule:#C4C6BC; --chrome:#178C97; --chrome-ink:#0E5C64;
+  --air:#1584B5; --ground:#C8892B; --space:#6B4C93; --ok:#3F7A34; --stop:#A3341F;
+  --thead:#1B211E; --thead-ink:#E6E7E1; --code-bg:#1B211E; --code-ink:#D8DCD4;
+  --scan:rgba(22,26,24,.030);
+}
+[data-theme="dark"]{
+  --paper:#111512; --panel:#171C19; --panel2:#1E2421; --ink:#E4E7E0; --ink2:#9AA39C;
+  --rule:#2C332E; --chrome:#2FB3BE; --chrome-ink:#7FD8DF;
+  --air:#3BA5D4; --ground:#E0A643; --space:#9A79C4; --ok:#5FA351; --stop:#D25638;
+  --thead:#0B0E0C; --thead-ink:#D8DCD4; --code-bg:#0B0E0C; --code-ink:#CFD6CD;
+  --scan:rgba(255,255,255,.020);
+}
+[data-theme="eink"]{
+  --paper:#DCDBD5; --panel:#E5E4DE; --panel2:#CECDC7; --ink:#17170F; --ink2:#54544B;
+  --rule:#A8A79E; --chrome:#3C6B6D; --chrome-ink:#2A5153;
+  --air:#4A6C86; --ground:#877142; --space:#63566F; --ok:#4C6944; --stop:#8A4231;
+  --thead:#17170F; --thead-ink:#DCDBD5; --code-bg:#22221B; --code-ink:#CECDC7;
+  --scan:rgba(23,23,15,.022);
+}
+[data-theme="eink"] body{transition:none}
+[data-theme="eink"] *{transition:none!important}
+[data-theme="eink"] .pill{border-width:1.5px}
+[data-theme="eink"] thead th{letter-spacing:.10em}
+
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{
+  margin:0; background:var(--paper); color:var(--ink);
+  font-family:"Public Sans","Helvetica Neue",Helvetica,Arial,system-ui,sans-serif;
+  font-size:15.5px; line-height:1.6;
+  background-image:repeating-linear-gradient(180deg,var(--scan) 0 1px,transparent 1px 4px);
+  transition:background-color .25s ease,color .25s ease;
+}
+.wrap{max-width:1180px;margin:0 auto;padding:0 24px 96px}
+h1,h2,h3,h4,.disp{font-family:"Oswald","Arial Narrow",Impact,sans-serif;font-weight:500;letter-spacing:.01em;text-transform:uppercase;line-height:1.12;margin:0}
+code,pre,.mono,.tag{font-family:"IBM Plex Mono",ui-monospace,"SFMono-Regular",Menlo,Consolas,monospace}
+
+/* masthead */
+.mast{border-bottom:3px solid var(--ink);padding:26px 0 14px;margin-bottom:8px;position:relative}
+.mast .eyebrow{font-family:"IBM Plex Mono",ui-monospace,monospace;font-size:11px;letter-spacing:.22em;text-transform:uppercase;color:var(--chrome-ink)}
+[data-theme="dark"] .mast .eyebrow{color:var(--chrome)}
+.mast h1{font-size:clamp(30px,5.4vw,58px);margin:6px 0 8px}
+.mast .sub{font-size:15px;color:var(--ink2);max-width:70ch}
+.mastmeta{display:flex;flex-wrap:wrap;gap:18px;margin-top:14px;font-family:"IBM Plex Mono",ui-monospace,monospace;font-size:11px;letter-spacing:.10em;text-transform:uppercase;color:var(--ink2)}
+.mastmeta b{color:var(--ink);font-weight:600}
+
+/* topbar */
+.topbar{position:sticky;top:0;z-index:60;background:var(--paper);border-bottom:1px solid var(--rule);
+  display:flex;align-items:center;gap:16px;padding:8px 24px;font-family:"IBM Plex Mono",ui-monospace,monospace;font-size:11px;letter-spacing:.14em;text-transform:uppercase}
+.topbar .brand{color:var(--chrome);font-weight:600}
+.topbar nav{display:flex;gap:14px;flex-wrap:wrap;margin-left:auto}
+.topbar nav a{color:var(--ink2);text-decoration:none;border-bottom:1px solid transparent;padding-bottom:2px}
+.topbar nav a:hover,.topbar nav a:focus-visible{color:var(--chrome);border-bottom-color:var(--chrome)}
+.tgl{border:1px solid var(--rule);background:var(--panel);color:var(--ink);cursor:pointer;
+  font-family:"IBM Plex Mono",ui-monospace,monospace;font-size:10px;letter-spacing:.16em;text-transform:uppercase;
+  padding:6px 12px;display:inline-flex;align-items:center;gap:8px}
+.tgl:hover{border-color:var(--chrome);color:var(--chrome)}
+.tgl:focus-visible{outline:2px solid var(--chrome);outline-offset:2px}
+.tgl .dot{width:8px;height:8px;background:var(--chrome);display:inline-block}
+
+/* sections */
+section{padding-top:52px}
+.secnum{font-family:"IBM Plex Mono",ui-monospace,monospace;font-size:11px;letter-spacing:.2em;color:var(--chrome);display:block;margin-bottom:6px}
+h2{font-size:clamp(22px,3.2vw,32px);border-bottom:2px solid var(--ink);padding-bottom:8px;margin-bottom:18px}
+h3{font-size:19px;margin:26px 0 10px;color:var(--ink)}
+h4{font-size:14px;letter-spacing:.10em;margin:18px 0 8px;color:var(--ink2)}
+p{margin:0 0 14px}
+a{color:var(--chrome-ink)} [data-theme="dark"] a{color:var(--chrome)}
+
+/* panels */
+.panel{background:var(--panel);border:1px solid var(--rule);padding:20px 22px;margin:18px 0}
+.callout{border-left:5px solid var(--chrome);background:var(--panel);padding:16px 20px;margin:18px 0}
+.callout.stop{border-left-color:var(--stop)}
+.callout.ok{border-left-color:var(--ok)}
+.callout.warn{border-left-color:var(--ground)}
+.callout .lbl{font-family:"IBM Plex Mono",ui-monospace,monospace;font-size:10px;letter-spacing:.2em;text-transform:uppercase;color:var(--ink2);display:block;margin-bottom:6px}
+.grid{display:grid;gap:16px}
+.g2{grid-template-columns:repeat(auto-fit,minmax(320px,1fr))}
+.g3{grid-template-columns:repeat(auto-fit,minmax(240px,1fr))}
+
+/* stat tiles */
+.stat{border:1px solid var(--rule);border-top:5px solid var(--chrome);background:var(--panel);padding:14px 16px}
+.stat.ok{border-top-color:var(--ok)} .stat.stop{border-top-color:var(--stop)} .stat.warn{border-top-color:var(--ground)}
+.stat .k{font-family:"IBM Plex Mono",ui-monospace,monospace;font-size:10px;letter-spacing:.18em;text-transform:uppercase;color:var(--ink2)}
+.stat .v{font-family:"Oswald","Arial Narrow",sans-serif;font-size:26px;line-height:1.15;margin:4px 0 2px}
+.stat .n{font-size:12.5px;color:var(--ink2)}
+
+/* tables */
+.tw{overflow-x:auto;margin:18px 0;border:1px solid var(--rule)}
+table{border-collapse:collapse;width:100%;font-size:13.5px;background:var(--panel)}
+thead th{background:var(--thead);color:var(--thead-ink);font-family:"Oswald","Arial Narrow",sans-serif;font-weight:400;
+  text-transform:uppercase;letter-spacing:.08em;font-size:12px;text-align:left;padding:10px 12px;white-space:nowrap}
+td,tbody th{border-top:1px solid var(--rule);padding:9px 12px;vertical-align:top;text-align:left}
+tbody th{font-weight:600;font-family:"Public Sans",Helvetica,Arial,sans-serif}
+tbody tr:nth-child(even){background:var(--panel2)}
+td.mono,th.mono{font-family:"IBM Plex Mono",ui-monospace,monospace;font-size:12.5px}
+
+/* pills */
+.pill{display:inline-block;font-family:"IBM Plex Mono",ui-monospace,monospace;font-size:10px;letter-spacing:.1em;
+  text-transform:uppercase;padding:2px 7px;border:1px solid currentColor;white-space:nowrap}
+.p-ok{color:var(--ok)} .p-stop{color:var(--stop)} .p-warn{color:var(--ground)}
+.p-air{color:var(--air)} .p-space{color:var(--space)} .p-chrome{color:var(--chrome)}
+
+/* code */
+pre{background:var(--code-bg);color:var(--code-ink);padding:16px 18px;overflow-x:auto;font-size:12.5px;line-height:1.65;border:1px solid var(--rule);margin:14px 0}
+pre .c{color:#7E8C82}
+pre b{color:#8FD3DA;font-weight:400}
+p code,li code,td code{background:var(--panel2);padding:1px 5px;font-size:12.5px;border:1px solid var(--rule)}
+
+/* figure */
+figure{margin:22px 0;border:1px solid var(--rule);background:var(--panel);padding:16px}
+figure svg{display:block;width:100%;height:auto}
+figcaption{font-family:"IBM Plex Mono",ui-monospace,monospace;font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:var(--ink2);margin-top:12px;border-top:1px solid var(--rule);padding-top:8px}
+.svg-ink{fill:var(--ink)} .svg-ink2{fill:var(--ink2)}
+.n-box{fill:var(--panel2);stroke:var(--rule)}
+.n-done{fill:var(--panel2);stroke:var(--ok);stroke-width:2}
+.n-a{fill:var(--panel2);stroke:var(--ground);stroke-width:2}
+.n-v{fill:var(--panel2);stroke:var(--chrome);stroke-width:2}
+.n-b{fill:var(--panel2);stroke:var(--stop);stroke-width:2;stroke-dasharray:4 3}
+.e{stroke:var(--ink2);stroke-width:1.4;fill:none}
+.e-b{stroke:var(--stop);stroke-width:1.4;fill:none;stroke-dasharray:4 3}
+.nid{font-family:"IBM Plex Mono",ui-monospace,monospace;font-size:12px;font-weight:600;fill:var(--ink)}
+.nlb{font-family:"Public Sans",Helvetica,Arial,sans-serif;font-size:9.5px;fill:var(--ink2)}
+.axl{font-family:"IBM Plex Mono",ui-monospace,monospace;font-size:11px;fill:var(--ink2)}
+
+/* toc */
+.toc{border:1px solid var(--rule);background:var(--panel);padding:16px 20px;margin:22px 0}
+.toc .lbl{font-family:"IBM Plex Mono",ui-monospace,monospace;font-size:10px;letter-spacing:.2em;text-transform:uppercase;color:var(--ink2);display:block;margin-bottom:8px}
+.toc ol{margin:0;padding-left:20px;columns:2;column-gap:32px}
+.toc li{margin-bottom:4px}
+
+/* lists */
+ul,ol{margin:0 0 14px;padding-left:20px}
+li{margin-bottom:6px}
+ul.tight li{margin-bottom:3px}
+
+footer{margin-top:70px;border-top:3px solid var(--ink);padding-top:16px;font-family:"IBM Plex Mono",ui-monospace,monospace;font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:var(--ink2);display:flex;justify-content:space-between;flex-wrap:wrap;gap:12px}
+
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}html{scroll-behavior:auto}}
+@media (max-width:640px){.topbar nav{display:none}.wrap{padding:0 16px 64px}.toc ol{columns:1}}
+</style>
+</head>
+
+<body>
+<div class="topbar">
+  <span class="brand">Worklog &middot; 2026-12-24 &middot; harness</span>
+  <nav><a href="#result">Result</a><a href="#how">How</a><a href="#observed">Observed</a><a href="#open">Open</a><a href="index.html">Index</a></nav>
+  <button class="tgl" id="themeBtn" aria-label="Switch colour theme"><span class="dot"></span><span id="themeLbl">Dark</span></button>
+</div>
+<div class="wrap">
+<header class="mast">
+  <span class="eyebrow">Worklog &middot; 2026-12-24 &middot; SITL &middot; one flight</span>
+  <h1>Forced<br>abort test</h1>
+  <p class="sub">The last open case of the harness stress test: a flight stopped on purpose half-way must be scored FAIL, with the real reason. It is.</p>
+  <div class="mastmeta"><span>Verdict <b>FAIL, as wanted</b></span><span>Waypoints <b>0 of 2</b></span><span>Teardown <b>clean</b></span></div>
+</header>
+
+<div class="callout"><span class="lbl">TL;DR</span><ul>
+<li>A simulated flight was aborted on purpose during its waypoints. The harness recorded it as a FAIL with the abort as the reason, which is correct.</li>
+<li>The FAIL is the wanted result: this tests the scoring, not the aircraft.</li>
+<li>An abort does not land the aircraft. The simulator was shut down with it still in the air.</li>
+<li><strong>Not verified:</strong> an abort inside a multi-seed gate, or during take-off or landing.</li>
+</ul></div>
+
+<h2 id="result">Result</h2>
+<p>CitySample, seed 3, shipped settings (lockstep on), chase camera on. Owner-approved, one flight, <strong>SITL only</strong>. It could not run during the stress test, because that bring-up froze (<code>SIM-67</code>).</p>
+<div class="grid g3">
+  <div class="stat stop"><div class="k">Outcome</div><div class="v">failure</div><div class="n">0 of 2 waypoints; shown as FAIL in the report</div></div>
+  <div class="stat ok"><div class="k">Reason recorded</div><div class="v">the test&rsquo;s own</div><div class="n"><code>fault test: abort forced about 2 s into the waypoints</code></div></div>
+  <div class="stat ok"><div class="k">Bring-up</div><div class="v">no freeze</div><div class="n">6 timeouts, 4 lockstep resets before arming; none after</div></div>
+</div>
+<figure><svg viewBox="0 0 960 170" role="img" aria-labelledby="tl"><title id="tl">Timeline from arming: take-off detected at 1.9 seconds, abort written at about 20 seconds, PX4 failsafe at 22.1 seconds, teardown at about 28 seconds.</title>
+<text class="nid" x="20" y="74">flight</text>
+<rect class="n-done" x="150" y="56" width="548" height="26"/><text class="nlb" x="424" y="73" text-anchor="middle">armed, climbing to 30 m, waypoints</text>
+<rect class="n-b" x="698" y="56" width="217" height="26"/><text class="nlb" x="832" y="73" text-anchor="middle">failed, still airborne</text>
+<line class="e" x1="150" y1="50" x2="150" y2="88"/><text class="axl" x="150" y="40" text-anchor="middle">armed</text><text class="axl" x="150" y="104" text-anchor="middle">0 s</text>
+<line class="e" x1="202" y1="50" x2="202" y2="88"/><text class="axl" x="208" y="24" text-anchor="start">take-off detected</text><text class="axl" x="210" y="120" text-anchor="middle">+1.9 s</text>
+<line class="e-b" x1="698" y1="44" x2="698" y2="94"/><text class="axl" x="698" y="40" text-anchor="end">abort written</text><text class="axl" x="698" y="104" text-anchor="end">about +20 s</text>
+<line class="e-b" x1="750" y1="50" x2="750" y2="88"/><text class="axl" x="754" y="24" text-anchor="start">PX4 failsafe</text><text class="axl" x="754" y="120" text-anchor="start">+22.1 s</text>
+<line class="e" x1="915" y1="50" x2="915" y2="88"/><text class="axl" x="915" y="40" text-anchor="end">teardown</text><text class="axl" x="915" y="104" text-anchor="end">about +28 s</text>
+<text class="axl" x="20" y="154">to scale, from arming. The bring-up before it took about 108 s.</text>
+</svg><figcaption>From <code>px4.log</code> and the test script. The abort time has one-second resolution.</figcaption></figure>
+<div class="tw"><table><thead><tr><th>Time (UTC)</th><th>After arming</th><th>Event</th><th>Source</th></tr></thead><tbody>
+<tr><td>00:49:08.8</td><td>0 s</td><td>armed</td><td><code>px4.log</code></td></tr>
+<tr><td>00:49:10.6</td><td>+1.9 s</td><td>take-off detected</td><td><code>px4.log</code></td></tr>
+<tr><td>00:49:29</td><td>about +20 s</td><td>abort file written, mission in <code>STATE_WAYPOINTS</code></td><td>the test&rsquo;s watcher</td></tr>
+<tr><td>00:49:30.9</td><td>+22.1 s</td><td><code>Failsafe activated</code></td><td><code>px4.log</code></td></tr>
+<tr><td>00:49:37</td><td>about +28 s</td><td>runner had returned (exit 1); teardown starts</td><td>the test script</td></tr>
+</tbody></table></div>
+<ul>
+<li><code>max_pose_split_m</code> 0.297, so the split watcher did not fire and the reason is the injected one.</li>
+<li>Teardown: <code>sim_up.sh --down</code> exit 0, every check clear.</li>
+<li>Report: <code>out/reports/2026-12-24-forced-abort-test.html</code>, shared as an artifact and as a file.</li>
+</ul>
+
+<h2 id="how">How the abort was injected</h2>
+<p><code>run_scenario.py</code> gives the controller an <code>abort_file</code> (<code>out/&lt;tag&gt;-abort.json</code>), which <code>offboard_control</code> polls on every tick. It is the route the pose-split watcher uses. The test polled <code>/mission/status</code> once a second; when it saw <code>STATE_WAYPOINTS</code> it waited 2 s and wrote <code>{"reason": "&hellip;"}</code> to that file, through a <code>.tmp</code> name and a rename, so a half-written file is never read.</p>
+<p>To repeat it:</p>
+<pre>DRONE_SIM_WORLDS=$PWD/assets SIM_CHASE_VIDEO=1 python3 scripts/run_scenario.py scenarios/citysample-gate1.yaml --seed 3
+# in a second terminal, once the aircraft is flying to its waypoints:
+echo '{"reason": "manual abort"}' &gt; out/citysample-gate1-seed3-abort.json.tmp &amp;&amp; mv out/citysample-gate1-seed3-abort.json.tmp out/citysample-gate1-seed3-abort.json
+./scripts/sim_up.sh --down</pre>
+
+<h2 id="observed">Observed, not changed</h2>
+<div class="callout warn"><span class="lbl">An abort does not land the aircraft</span>The controller goes to <code>STATE_FAILED</code> and stops. PX4 logged <code>Failsafe activated</code> about 2 s later, and the stack was torn down some 7 s after that with the aircraft still at 29.9 m (PX4&rsquo;s estimate). Harmless in SITL, where the teardown ends the flight. Whether an abort should land first is the owner&rsquo;s call.</div>
+<h3>Not verified</h3>
+<ul>
+<li>The same abort inside a multi-seed <code>run_gate.py</code> gate.</li>
+<li>An abort in other states (take-off, landing).</li>
+<li>Collisions: only the gate&rsquo;s witness records them.</li>
+</ul>
+
+<h2 id="open">Open</h2>
+<ul>
+<li>Report <code>SIM-67</code> and <code>SIM-68</code> upstream: drafts written, waiting for the owner.</li>
+</ul>
+<p>Evidence: <code>out/stress-20261222/faults/abort-seed3-rerun/</code> (run record, bag, <code>chase.mp4</code>, <code>px4.log</code>, <code>unreal.log</code>, <code>down.log</code>, <code>notes.json</code>).</p>
+
+<footer>
+  <span>Worklog &middot; 2026-12-24 &middot; forced abort test</span>
+  <span>SITL &middot; one flight &middot; torn down after it</span>
+  <span><a href="index.html">Index</a></span>
+</footer>
+</div>
+<script>
+(function(){
+  var root=document.documentElement,btn=document.getElementById('themeBtn'),
+      lbl=document.getElementById('themeLbl'),order=['light','dark','eink'],
+      names={light:'Light',dark:'Dark',eink:'E-ink'};
+  function set(t){root.setAttribute('data-theme',t);
+    var n=order[(order.indexOf(t)+1)%order.length];lbl.textContent=names[n];
+    btn.setAttribute('title','Current: '+names[t]+' — switch to '+names[n]);}
+  set(window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light');
+  btn.addEventListener('click',function(){
+    set(order[(order.indexOf(root.getAttribute('data-theme'))+1)%order.length]);});
+})();
+</script>
+</body>
+</html>
